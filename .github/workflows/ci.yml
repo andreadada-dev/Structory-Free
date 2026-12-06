@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        java: [17, 21]
+        java: [17, 21, 25]
     runs-on: ubuntu-latest
 
     steps:
@@ -91,7 +91,13 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          mvn -B clean verify 2>&1 | tee "maven-${{ matrix.java }}.log"
+          if [ "${{ matrix.java }}" = "25" ]; then
+            # 26.x server requires Java 25. Check source compatibility with
+            # the real modern API, while keeping Java 16 emitted bytecode.
+            mvn -B -Dpaper.version=26.3.build.258-stable clean verify 2>&1 | tee "maven-${{ matrix.java }}.log"
+          else
+            mvn -B clean verify 2>&1 | tee "maven-${{ matrix.java }}.log"
+          fi
 
       - name: Upload Maven log
         if: always()
