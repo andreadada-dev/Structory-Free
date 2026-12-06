@@ -67,36 +67,24 @@ public class ArgumentTrie {
     }
 
 
-    public void execute(CommandSender s, Command cmd, String label, String[] args){
-
-        if(permission != null && !s.hasPermission(permission)){
-            StructureMessage.NO_PEX.send(s);
+    public void execute(CommandSender sender, Command cmd, String label, String[] args) {
+        if (permission != null && !sender.hasPermission(permission)) {
+            StructureMessage.NO_PEX.send(sender);
             return;
         }
-
-        if(isCommand()){
-            executor.onCommand(s, cmd, label, args);
+        if (args == null || args.length == 0) {
+            if (executor != null) executor.onCommand(sender, cmd, label, new String[0]);
+            else error.onCommand(sender, cmd, label, new String[0]);
             return;
         }
-
-
-        if(args == null || args.length == 0){
-            if(executor != null) executor.onCommand(s, cmd, label, args);
-            return;
+        ArgumentTrie child = arguments.get(args[0]);
+        if (child != null) {
+            child.execute(sender, cmd, label, Arrays.copyOfRange(args, 1, args.length));
+        } else if (isCommand() && executor != null) {
+            executor.onCommand(sender, cmd, label, args);
+        } else {
+            error.onCommand(sender, cmd, label, args);
         }
-
-        String arg0 = args[0];
-
-
-        ArgumentTrie trie = arguments.get(arg0);
-        if(trie == null){
-            error.onCommand(s, cmd, label, args);
-            return;
-        }
-
-        String[] newArgs = Arrays.copyOfRange(args, 1, args.length);
-        trie.execute(s, cmd, label, newArgs);
-
     }
 
     public void setErrorExecutor(CommandExecutor e){
