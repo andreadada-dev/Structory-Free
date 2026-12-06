@@ -282,6 +282,15 @@ public class CustomBlockData implements PersistentDataContainer {
         }
     }
 
+    // Paper 26.x adds Key-based primitive type inspection to its view API.
+    // Avoid requiring methods absent in legacy Paper implementations.
+    @Nullable
+    public PersistentDataType<?, ?> getPrimitiveStorageType(net.kyori.adventure.key.Key key) {
+        if (key == null) return null;
+        NamespacedKey namespacedKey = NamespacedKey.fromString(key.asString());
+        return namespacedKey == null ? null : getDataType(this.pdc, namespacedKey);
+    }
+
     @NotNull
     public Set<NamespacedKey> getKeys() {
         return this.pdc.getKeys();
