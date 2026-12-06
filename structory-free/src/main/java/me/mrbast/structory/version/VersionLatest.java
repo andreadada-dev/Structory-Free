@@ -1,7 +1,5 @@
 package me.mrbast.structory.version;
 
-import com.mojang.authlib.GameProfile;
-import com.mojang.authlib.properties.Property;
 import me.mrbast.structory.Structory;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -22,10 +20,7 @@ import org.bukkit.util.Vector;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.lang.reflect.Field;
 import java.util.List;
-import java.util.Objects;
-import java.util.UUID;
 import java.util.function.Predicate;
 
 public class VersionLatest extends Version {
@@ -56,42 +51,24 @@ public class VersionLatest extends Version {
     public void setSkullBlock(Block block, String texture) {
         block.setType(Material.PLAYER_HEAD);
         Skull skull = (Skull) block.getState();
-        GameProfile profile = new GameProfile(UUID.randomUUID(), null);
-        profile.getProperties().put("textures", new Property("textures", texture));
-
-        try {
-            Field field = skull.getClass().getDeclaredField("profile");
-            field.setAccessible(true);
-            field.set(skull, profile);
-        } catch (NoSuchFieldException | IllegalAccessException e) {
-            e.printStackTrace();
-        }
-
+        ModernSkullTextures.createProfile(texture).ifPresent(skull::setOwnerProfile);
         skull.update(true);
-
     }
+
     @Override
     public boolean isMainHand(PlayerInteractEvent event) {
         return event.getHand() == EquipmentSlot.HAND;
     }
 
     @Override
-    public ItemStack getSkinnedSkull(String skin) {
+    public ItemStack getSkinnedSkull(String texture) {
         ItemStack head = new ItemStack(Material.PLAYER_HEAD);
-        SkullMeta headMeta = (SkullMeta) head.getItemMeta();
-        GameProfile profile = new GameProfile(UUID.randomUUID(), null);
-        profile.getProperties().put("textures", new Property("textures", skin));
-        Field profileField;
-        try {
-            profileField = Objects.requireNonNull(headMeta).getClass().getDeclaredField("profile");
-            profileField.setAccessible(true);
-            profileField.set(headMeta, profile);
-        } catch (NoSuchFieldException | IllegalArgumentException | IllegalAccessException ignored) {
-
+        SkullMeta meta = (SkullMeta) head.getItemMeta();
+        if (meta != null) {
+            ModernSkullTextures.createProfile(texture).ifPresent(meta::setOwnerProfile);
+            head.setItemMeta(meta);
         }
-        head.setItemMeta(headMeta);
         return head;
-
     }
 
     @Override
