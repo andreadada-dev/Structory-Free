@@ -30,81 +30,52 @@ public class Crafting {
     }
 
 
-    public void craftEvent(Player player) {
+    public synchronized void craftEvent(Player player) {
+        if (busy) return;
+        setBusy(true);
+        boolean scheduled = false;
+        try {
+            RecipeContext context = new RecipeContext(player, this, instance);
+            Map<DeterministicItem, Integer> counts = new HashMap<>();
+            recipeSlots.values().forEach(slot -> slot.get().ifPresent(stack -> {
+                DeterministicItem item = new DeterministicItem(stack);
+                counts.merge(item, 1, Integer::sum);
+            }));
+            Set<DeterministicItem> index = new HashSet<>();
+            counts.forEach((item, count) -> index.add(new DeterministicItem(
+                    item.getMaterial(), item.getTitle(), item.getModelData(), count)));
 
-
-        RecipeContext recipeContext = new RecipeContext(player, this, instance);
-
-
-        List<ItemStack> items = new ArrayList<>();
-        recipeSlots.values().forEach(recipeSlot -> recipeSlot.get().ifPresent(items::add));
-
-        Map<DeterministicItem, Integer> map = new HashMap<>();
-        items.forEach(itemStack ->  map.put(new DeterministicItem(itemStack), map.getOrDefault(new DeterministicItem(itemStack), 0) + 1));
-        Set<DeterministicItem> deterministicItems = new HashSet<>();
-        map.forEach((k,v)->{
-            deterministicItems.add(new DeterministicItem(k.getMaterial(), k.getTitle(), k.getModelData(), v));
-        });
-
-
-
-
-
-
-        List<Recipe> validRecipes = RecipeManager.getInstance().getDeterministicRecipes(deterministicItems);
-
-        if (validRecipes.isEmpty()) {
-
-
-            /*
-            Non ho trovato nessun recipe deterministico, allora vuol dire che può esserci qualcosa di non deterministico.
-            Perchè tutto quello che ha almeno 1 item (deterministico) allora sarebbe già stato trovato.
-
-             */
-
-            validRecipes = RecipeManager.getInstance().getNonDeterministicRecipes().stream().filter(x->x.accept(recipeContext)).toList();
-
-
+            RecipeManager manager = RecipeManager.getInstance();
+            Optional<Recipe> selected = selectRecipe(manager.getDeterministicRecipes(index),
+                    manager.getRecipes(), this::hasDiscoveredRecipe, context);
+            if (selected.isPresent()) {
+                craft(context, selected.get());
+                scheduled = true;
+            }
+        } finally {
+            if (!scheduled) setBusy(false);
         }
-
-
-
-        if(validRecipes.isEmpty()) {
-            this.setBusy(false);
-            return;
-        }
-
-
-        validRecipes = validRecipes.stream().filter(this::hasDiscoveredRecipe).filter(recipe -> recipe.accept(recipeContext)).toList();
-        this.setBusy(false);
-
-        validRecipes.stream().findAny().ifPresent(recipe -> {
-            craft(recipeContext, recipe);
-        });
-
-         /*
-         List<Recipe> validRecipes = RecipeManager.getInstance().getRecipes().stream().filter(recipe -> recipe.accept(player, instance, this)).toList();
-        if (validRecipes.isEmpty()) {
-            this.setBusy(false);
-            return;
-        }
-
-
-        getDiscoveredRecipes().stream().filter(recipe -> recipe.accept(player, instance, this)).toList();
-        if (validRecipes.isEmpty()) {
-            this.setBusy(false);
-            return;
-        }
-          */
-
-
-
-
-
-
-
     }
 
+    /**
+     * The deterministic index is an optimization, not an authorization or
+     * an exact-match prerequisite. Partial material/title/model predicates
+     * may match a stack with extra metadata. Evaluate each discovered recipe
+     * once, and only retain the first accepted recipe's slot bindings.
+     */
+    static Optional<Recipe> selectRecipe(Collection<Recipe> indexed,
+                                         Collection<Recipe> all,
+                                         java.util.function.Predicate<Recipe> discovered,
+                                         RecipeContext context) {
+        Set<Recipe> candidates = new LinkedHashSet<>(indexed);
+        candidates.addAll(all);
+        for (Recipe recipe : candidates) {
+            if (discovered.test(recipe) && recipe.accept(context)) {
+                return Optional.of(recipe);
+            }
+        }
+        return Optional.empty();
+    }
 
     public boolean hasDiscoveredRecipe(Recipe recipe) {
         return discoveredRecipes.contains(recipe.getKey());
@@ -113,12 +84,14 @@ public class Crafting {
     public void craft(RecipeContext recipeContext, Recipe recipe){
 
         SchedulerUtil.region(instance.getData().getCenter(), () -> {
-            recipe.consume(recipeContext);
-            CraftingOption.getInstance().getCraftingData(instance.getData().getStructure()).ifPresent(craftingData->{
-                craftingData.craft(instance.getData().getCenter().clone().add(0.5, 1, 0.5));
-            });
-            recipe.result(recipeContext);
-            this.setBusy(false);
+            try {
+                recipe.consume(recipeContext);
+                CraftingOption.getInstance().getCraftingData(instance.getData().getStructure()).ifPresent(craftingData ->
+                        craftingData.craft(instance.getData().getCenter().clone().add(0.5, 1, 0.5)));
+                recipe.result(recipeContext);
+            } finally {
+                this.setBusy(false);
+            }
         });
     }
 
