@@ -82,16 +82,14 @@ public class ItemIngredient extends Ingredient implements HasRecipeSlot {
     }
 
 
-    public ItemIngredient title(String title){
-        this.filters.add(item-> {
-            ItemMeta meta = item.getItemMeta();
-            if(meta == null){ return false; }
-            if(!meta.hasDisplayName()){ return false; }
-            setHasDeterministic(true);
-            prepareDeterministic();
-            deterministicItem = new DeterministicItem(deterministicItem.getMaterial(), title, deterministicItem.getModelData(), deterministicItem.getAmount());
-            return item.getItemMeta().getDisplayName().equals(title);
-
+    public ItemIngredient title(String title) {
+        setHasDeterministic(true);
+        prepareDeterministic();
+        deterministicItem = new DeterministicItem(deterministicItem.getMaterial(), title,
+                deterministicItem.getModelData(), deterministicItem.getAmount());
+        this.filters.add(stack -> {
+            ItemMeta meta = stack.getItemMeta();
+            return meta != null && meta.hasDisplayName() && meta.getDisplayName().equals(title);
         });
         return this;
     }
@@ -162,23 +160,21 @@ public class ItemIngredient extends Ingredient implements HasRecipeSlot {
     }
 
     public void model(Integer integer) {
-        this.filters.add(x->{
-
-            ItemMeta meta = x.getItemMeta();
-            if( meta == null) return false;
-            setHasDeterministic(true);
-            prepareDeterministic();
-            deterministicItem = new DeterministicItem(deterministicItem.getMaterial(), deterministicItem.getTitle(), integer, deterministicItem.getAmount());
-            return meta.hasCustomModelData() && meta.getCustomModelData() == integer;
-
+        setHasDeterministic(true);
+        prepareDeterministic();
+        deterministicItem = new DeterministicItem(deterministicItem.getMaterial(), deterministicItem.getTitle(),
+                integer, deterministicItem.getAmount());
+        this.filters.add(stack -> {
+            ItemMeta meta = stack.getItemMeta();
+            return meta != null && meta.hasCustomModelData() && meta.getCustomModelData() == integer;
         });
     }
 
     @Override
     public void consume(RecipeContext recipeContext) {
 
-        RecipeSlot slot = CACHE.get(recipeContext.getInstance());
-        if(slot == null) return;
+        RecipeSlot slot = CACHE.remove(recipeContext.getInstance());
+        if (slot == null || !doConsume()) return;
 
         double yOffset = 1;
         BlockData data = slot.getSlotLocation().getBlock().getState().getBlockData();
@@ -190,7 +186,6 @@ public class ItemIngredient extends Ingredient implements HasRecipeSlot {
         });
 
         SchedulerUtil.region(slot.getSlotLocation(), slot::remove);
-        CACHE.remove(recipeContext.getInstance());
     }
 
 
