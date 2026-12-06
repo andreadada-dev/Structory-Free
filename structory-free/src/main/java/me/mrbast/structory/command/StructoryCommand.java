@@ -182,6 +182,9 @@ public class StructoryCommand implements CommandExecutor {
 
         argumentTrie.registerCommand(reloadTrie, "structory.cmd.reload");
         argumentTrie.registerCommand(helpTrie, "structory.cmd.help");
+        argumentTrie.registerCommand(new ArgumentTrie("preview",
+                new me.mrbast.structory.preview.PreviewCommand(() -> Structory.getPlugin(Structory.class).getGuiManager())),
+                me.mrbast.structory.preview.PreviewCommand.PERMISSION);
         argumentTrie.registerCommand(performanceTrie, "structory.cmd.performance");
         argumentTrie.registerCommand(itemTrie, "structory.cmd.item.use");
     }
