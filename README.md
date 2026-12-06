@@ -45,14 +45,16 @@ The publish job is gated by the same stable dependency check used for releases, 
 
 ## Compatibility policy
 
-- Java bytecode target: **16**.
-- CI verification: **Java 17 and Java 21**.
+- Java bytecode target: **16** (server Java requirement depends on Minecraft version).
+- CI verification: **Java 17/21** against the legacy Paper API plus **Java 25** against the Paper **26.3** API.
 - Compile API: Paper `1.19.4-R0.1-SNAPSHOT`.
-- Explicit runtime adapter matrix: **Minecraft/Bukkit 1.17 through 1.21**.
-- 1.17/1.18 use `Version1718`; 1.19/1.20/1.21 use `VersionLatest`.
-- Outside that matrix Structory logs a warning and uses `VersionDefault` as a best-effort fallback; that is not a support claim.
+- Explicit version-adapter routing: **Minecraft/Bukkit 1.17 through 1.21.11 and 26.1.x through 26.3**.
+- 1.17/1.18 use `Version1718`; 1.19/1.20/1.21 and 26.1/26.2/26.3 use `VersionLatest`.
+- Paper/Folia **26.1 and newer require Java 25 to run the server**; this is separate from the plugin's Java 16 bytecode target. For 1.20–1.21.11 use the server's Java 21 recommendation.
+- Modern custom player heads use Bukkit `PlayerProfile` rather than private CraftBukkit fields.
+- 26.4 and later versions are *not automatically certified* by a version-pattern match. Outside the adapter matrix Structory logs a warning and uses `VersionDefault` as best-effort fallback; that is not a support claim.
 - `plugin.yml` keeps `api-version: 1.13` intentionally for the project's broad legacy compatibility strategy; it is not the certified support floor.
-- A Minecraft/Paper/Folia version is release-certified only after the release smoke matrix has passed on that server line.
+- Recognizing the 26.x version number and successfully compiling against the API are **not** release certification. A Minecraft/Paper/Folia version is release-certified only after the release smoke matrix has passed on that server line.
 
 Runtime diagnostics expose the detected Bukkit version, selected compatibility adapter and whether the version is explicitly supported.
 
