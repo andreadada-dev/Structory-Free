@@ -26,16 +26,22 @@ import java.util.regex.Pattern;
 
 public abstract class Version {
 
-    private static final Logger LOGGER = Structory.getPlugin(Structory.class).getLogger();
     private static Version instance;
     private static final List<VersionInstancer> versions = new ArrayList<>();
     private static volatile String detectedBukkitVersion = "unknown";
     private static volatile String selectedAdapter = "uninitialized";
     private static volatile boolean explicitlySupported;
 
-    static{
-        versions.add(new VersionInstancer(Pattern.compile("1\\.(21.*|21|20.*|20|19.*|19)"), VersionLatest.class));
-        versions.add(new VersionInstancer(Pattern.compile("1\\.(17.*|17|18.*|18)"), Version1718.class));
+    static {
+        // Bukkit has used calendar versions such as "26.1.2" and "26.3"
+        // since 2026. Treat only the verified version families as supported;
+        // future releases must first be tested, not silently certified.
+        versions.add(new VersionInstancer(Pattern.compile(
+                "^(?:1[.](?:19|20|21)(?:[.][0-9]+)*|26[.](?:1|2|3)(?:[.][0-9]+)*)(?:[-.].*)?$"),
+                VersionLatest.class));
+        versions.add(new VersionInstancer(Pattern.compile(
+                "^1[.](?:17|18)(?:[.][0-9]+)*(?:[-.].*)?$"),
+                Version1718.class));
     }
 
     public static Version getInstance(){
@@ -64,30 +70,37 @@ public abstract class Version {
         }
     }
 
-    public static void prepare(Structory plugin) throws RuntimeException{
-        detectedBukkitVersion = Bukkit.getServer().getBukkitVersion();
-        Optional<VersionInstancer> opt = versions.stream()
-                .filter(ver -> ver.version.matcher(detectedBukkitVersion).find())
+    static Optional<Class<? extends Version>> resolveAdapterClass(String bukkitVersion) {
+        if (bukkitVersion == null) return Optional.empty();
+        return versions.stream()
+                .filter(entry -> entry.version.matcher(bukkitVersion).matches())
+                .map(entry -> entry.classPath.asSubclass(Version.class))
                 .findFirst();
+    }
 
-        explicitlySupported = opt.isPresent();
-        if(opt.isPresent()){
+    public static void prepare(Structory plugin) throws RuntimeException {
+        Logger logger = plugin.getLogger();
+        detectedBukkitVersion = Bukkit.getServer().getBukkitVersion();
+        Optional<Class<? extends Version>> adapter = resolveAdapterClass(detectedBukkitVersion);
+
+        explicitlySupported = adapter.isPresent();
+        if (adapter.isPresent()) {
             try {
-                instance = (Version) opt.get().classPath.getDeclaredConstructor().newInstance();
-                selectedAdapter = opt.get().classPath.getSimpleName();
-                LOGGER.info("Version adapter: " + selectedAdapter + " for " + detectedBukkitVersion);
+                instance = adapter.get().getDeclaredConstructor().newInstance();
+                selectedAdapter = adapter.get().getSimpleName();
+                logger.info("Version adapter: " + selectedAdapter + " for " + detectedBukkitVersion);
                 return;
-            } catch (InstantiationException | InvocationTargetException | IllegalAccessException | NoSuchMethodException e) {
+            } catch (ReflectiveOperationException | LinkageError error) {
                 explicitlySupported = false;
-                LOGGER.log(Level.WARNING, "Unable to initialize explicit Structory version adapter", e);
+                logger.log(Level.WARNING, "Unable to initialize Structory version adapter", error);
             }
         }
 
         instance = new VersionDefault();
         selectedAdapter = VersionDefault.class.getSimpleName();
-        LOGGER.warning("Minecraft/Bukkit version '" + detectedBukkitVersion
-                + "' is outside Structory's explicit 1.17-1.21 compatibility matrix; using best-effort "
-                + selectedAdapter);
+        logger.warning("Minecraft/Bukkit version '" + detectedBukkitVersion
+                + "' is outside Structory's tested 1.17-1.21/26.1-26.3 adapter matrix; using best-effort "
+                + selectedAdapter + " (not certified support)");
     }
 
     public abstract List<String> getComments(ConfigurationSection configSection, @NotNull String path);
