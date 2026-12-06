@@ -129,7 +129,7 @@ public class StructureRecipe implements Recipe{
 
 
 
-        acceptor.getIngredients().forEach(ingredient -> {
+        acceptor.getIngredients().stream().filter(Ingredient::doConsume).forEach(ingredient -> {
             ingredient.consume(recipeContext);
         });
         acceptor.getItemIngredients().forEach(itemIngredient -> {
