@@ -94,7 +94,7 @@ jobs:
           if [ "${{ matrix.java }}" = "25" ]; then
             # 26.x server requires Java 25. Check source compatibility with
             # the real modern API, while keeping Java 16 emitted bytecode.
-            mvn -B -Dpaper.version=26.3.build.258-stable clean verify 2>&1 | tee "maven-${{ matrix.java }}.log"
+            mvn -B -Dpaper.version=26.3.build.258-stable -Dadventure.version=5.2.0 clean verify 2>&1 | tee "maven-${{ matrix.java }}.log"
           else
             mvn -B clean verify 2>&1 | tee "maven-${{ matrix.java }}.log"
           fi
