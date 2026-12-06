@@ -32,7 +32,7 @@ class ModernSkullTexturesTest {
 
     @Test void modernAdapterDoesNotReflectOnCraftBukkitProfileFields() throws Exception {
         String source = java.nio.file.Files.readString(java.nio.file.Path.of(
-                "structory-free/src/main/java/me/mrbast/structory/version/VersionLatest.java"));
+                "src/main/java/me/mrbast/structory/version/VersionLatest.java"));
         assertTrue(source.contains("ModernSkullTextures.createProfile(texture)"));
         assertFalse(source.contains("getDeclaredField(\"profile\")"));
     }
