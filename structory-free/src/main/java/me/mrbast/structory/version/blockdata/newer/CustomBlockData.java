@@ -268,6 +268,20 @@ public class CustomBlockData implements PersistentDataContainer {
         return this.pdc.getKeys().size();
     }
 
+    // Paper 26.x adds a copying contract to PersistentDataContainerView.
+    // Implement it with APIs shared by older Bukkit releases.
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    public void copyTo(PersistentDataContainer destination, boolean replace) {
+        Objects.requireNonNull(destination, "destination");
+        for (NamespacedKey key : this.pdc.getKeys()) {
+            if (!replace && destination.getKeys().contains(key)) continue;
+            PersistentDataType type = getDataType(this.pdc, key);
+            if (type == null) continue;
+            Object value = this.pdc.get(key, type);
+            if (value != null) destination.set(key, type, value);
+        }
+    }
+
     @NotNull
     public Set<NamespacedKey> getKeys() {
         return this.pdc.getKeys();
