@@ -62,9 +62,9 @@ public abstract class Version {
 
     private static class VersionInstancer {
         private final Pattern version;
-        private final Class<?> classPath;
+        private final Class<? extends Version> classPath;
 
-        public VersionInstancer(Pattern version, Class<?> classPath){
+        public VersionInstancer(Pattern version, Class<? extends Version> classPath){
             this.version = version;
             this.classPath = classPath;
         }
@@ -74,7 +74,7 @@ public abstract class Version {
         if (bukkitVersion == null) return Optional.empty();
         return versions.stream()
                 .filter(entry -> entry.version.matcher(bukkitVersion).matches())
-                .map(entry -> entry.classPath.asSubclass(Version.class))
+                .map(entry -> entry.classPath)
                 .findFirst();
     }
 
