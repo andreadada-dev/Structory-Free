@@ -71,8 +71,8 @@ class HardeningRegressionTest {
         String version = source("version/Version.java");
         assertTrue(command.contains("new ArgumentTrie(\"performance\", new SchedulerDiagnosticsCommand())"));
         assertTrue(version.contains("isExplicitlySupported()"));
-        assertTrue(version.contains("1\\\\.(21.*|21|20.*|20|19.*|19)"));
-        assertTrue(version.contains("1\\\\.(17.*|17|18.*|18)"));
+        assertTrue(version.contains("VersionLatest.class"));
+        assertTrue(version.contains("Version1718.class"));
         assertTrue(version.contains("outside Structory's tested 1.17-1.21/26.1-26.3 adapter matrix"));
     }
 
