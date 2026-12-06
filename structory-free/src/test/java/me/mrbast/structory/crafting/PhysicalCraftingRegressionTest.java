@@ -15,7 +15,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class PhysicalCraftingRegressionTest {
-    private final StructureInstance instance = mock(StructureInstance.class);
+    // Only the recipe boundary is exercised; a real StructureInstance needs a live JavaPlugin.
+    private final StructureInstance instance = null;
     private final Crafting crafting = mock(Crafting.class);
     private final RecipeContext context = new RecipeContext(null, crafting, instance);
     private final RecipeSlot first = mock(RecipeSlot.class);
