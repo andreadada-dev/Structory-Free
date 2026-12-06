@@ -116,4 +116,39 @@ class PhysicalCraftingRegressionTest {
         assertEquals("Catalyst", ingredient.getDeterministicItem().getTitle());
         assertEquals(12L, ingredient.getDeterministicItem().getModelData());
     }
+    @Test void deterministicIndexMissDoesNotHideValidDiscoveredRecipe() {
+        Recipe candidate = mock(Recipe.class);
+        when(candidate.accept(context)).thenReturn(true);
+        assertSame(candidate, Crafting.selectRecipe(List.of(), List.of(candidate),
+                ignored -> true, context).orElseThrow());
+        verify(candidate).accept(context);
+    }
+
+    @Test void undiscoveredRecipeIsNotEvaluatedEvenIfIndexed() {
+        Recipe hidden = mock(Recipe.class);
+        Recipe visible = mock(Recipe.class);
+        when(visible.accept(context)).thenReturn(true);
+        assertSame(visible, Crafting.selectRecipe(List.of(hidden), List.of(hidden, visible),
+                recipe -> recipe == visible, context).orElseThrow());
+        verifyNoInteractions(hidden);
+    }
+
+    @Test void rejectedIndexedCandidateIsNotEvaluatedAgainInFallback() {
+        Recipe rejected = mock(Recipe.class);
+        Recipe accepted = mock(Recipe.class);
+        when(accepted.accept(context)).thenReturn(true);
+        assertSame(accepted, Crafting.selectRecipe(List.of(rejected), List.of(rejected, accepted),
+                ignored -> true, context).orElseThrow());
+        verify(rejected).accept(context);
+        verify(accepted).accept(context);
+    }
+
+    @Test void noAcceptedRecipeReturnsEmptyAndNeverConsumes() {
+        Recipe rejected = mock(Recipe.class);
+        assertTrue(Crafting.selectRecipe(List.of(rejected), List.of(rejected),
+                ignored -> true, context).isEmpty());
+        verify(rejected).accept(context);
+        verify(rejected, never()).consume(context);
+        verify(rejected, never()).result(context);
+    }
 }
