@@ -76,7 +76,7 @@ public class DeterministicItem implements Cloneable {
         if (this == object) return true;
         if (object == null || getClass() != object.getClass()) return false;
         DeterministicItem that = (DeterministicItem) object;
-        return modelData == that.modelData && amount == that.amount && material.equals(that.material) && Objects.equals(title, that.title);
+        return modelData == that.modelData && amount == that.amount && Objects.equals(material, that.material) && Objects.equals(title, that.title);
     }
 
     @Override
