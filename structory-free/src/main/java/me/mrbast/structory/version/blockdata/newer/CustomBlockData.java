@@ -262,6 +262,12 @@ public class CustomBlockData implements PersistentDataContainer {
         return this.pdc.getOrDefault(namespacedKey, persistentDataType, z);
     }
 
+    // Paper 26.x exposes this size API on PersistentDataContainerView.
+    // Keep without @Override for binary/source compatibility with Paper 1.19.
+    public int getSize() {
+        return this.pdc.getKeys().size();
+    }
+
     @NotNull
     public Set<NamespacedKey> getKeys() {
         return this.pdc.getKeys();
