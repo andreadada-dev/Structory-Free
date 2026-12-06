@@ -18,6 +18,9 @@ permissions:
   structory.cmd.help:
     description: Allows /structory help
     default: op
+  structory.cmd.preview:
+    description: View experimental Structory features without enabling them
+    default: op
   structory.cmd.reload:
     description: Allows /structory reload
     default: op
@@ -60,6 +63,7 @@ permissions:
     children:
       structory.cmd.use: true
       structory.cmd.help: true
+      structory.cmd.preview: true
       structory.cmd.reload: true
       structory.cmd.performance: true
       structory.cmd.item.*: true
