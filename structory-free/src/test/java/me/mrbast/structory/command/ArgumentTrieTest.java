@@ -49,4 +49,21 @@ class ArgumentTrieTest {
         root.execute(mock(CommandSender.class), mock(Command.class), "structory", new String[0]);
         assertEquals(1, calls.get());
     }
+    @Test
+    void commandRootStillDispatchesRegisteredSubcommands() {
+        ArgumentTrie root = new ArgumentTrie("");
+        root.setCommand(true);
+        root.setExecutor((s,c,l,a) -> { throw new AssertionError("root swallowed child"); });
+        ArgumentTrie item = new ArgumentTrie("item", (s,c,l,a) -> {
+            throw new AssertionError("parent swallowed child");
+        });
+        AtomicReference<String[]> received = new AtomicReference<>();
+        item.registerCommand(new ArgumentTrie("get", (s,c,l,a) -> {
+            received.set(a); return true;
+        }));
+        root.registerCommand(item);
+        root.execute(mock(CommandSender.class), mock(Command.class), "structory",
+                new String[]{"item","get","test"});
+        assertArrayEquals(new String[]{"test"}, received.get());
+    }
 }
