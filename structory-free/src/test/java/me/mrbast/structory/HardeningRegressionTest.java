@@ -73,7 +73,7 @@ class HardeningRegressionTest {
         assertTrue(version.contains("isExplicitlySupported()"));
         assertTrue(version.contains("1\\\\.(21.*|21|20.*|20|19.*|19)"));
         assertTrue(version.contains("1\\\\.(17.*|17|18.*|18)"));
-        assertTrue(version.contains("outside Structory's explicit 1.17-1.21 compatibility matrix"));
+        assertTrue(version.contains("outside Structory's tested 1.17-1.21/26.1-26.3 adapter matrix"));
     }
 
     @Test
