@@ -72,10 +72,12 @@ public abstract class Version {
 
     static Optional<Class<? extends Version>> resolveAdapterClass(String bukkitVersion) {
         if (bukkitVersion == null) return Optional.empty();
-        return versions.stream()
-                .filter(entry -> entry.version.matcher(bukkitVersion).matches())
-                .map(entry -> entry.classPath)
-                .findFirst();
+        for (VersionInstancer entry : versions) {
+            if (entry.version.matcher(bukkitVersion).matches()) {
+                return Optional.of(entry.classPath);
+            }
+        }
+        return Optional.empty();
     }
 
     public static void prepare(Structory plugin) throws RuntimeException {
