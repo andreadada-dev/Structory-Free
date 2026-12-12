@@ -4,13 +4,13 @@ import me.mrbast.structory.structure.orientation.LevelOrientation;
 import org.bukkit.Location;
 import me.mrbast.structory.util.SchedulerUtil;
 
-import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Set;
 
 public class StructureBuilder implements Cloneable {
 
 
-    private Set<Builder> builders = new HashSet<>();
+    private Set<Builder> builders = new LinkedHashSet<>();
 
 
 
