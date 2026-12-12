@@ -262,6 +262,17 @@ public final class MinecraftHarness extends JavaPlugin {
             }
             case "copper" -> {
                 Object inst = instance("copper");
+                Location generatorCenter = center("copper");
+                require(generatorCenter.getBlock().getType() == Material.BARRIER, "generator center must be BARRIER after destroy-layout");
+                require(generatorCenter.clone().add(0, 1, 0).getBlock().getType() == Material.AIR, "generator top must be AIR");
+                Object storage = unwrap(call(singleton("manager.StorageManager"), "getStorage", inst, "output"));
+                require(storage != null, "generator output storage missing");
+                require(((Number) call(storage, "getMaxItems")).intValue() == 30, "storage limit not parsed");
+                ItemStack input = new ItemStack(Material.COPPER_INGOT, 40);
+                require(((Number) call(storage, "offer", input)).intValue() == 30, "storage must accept only 30");
+                require(input.getAmount() == 40, "storage modified caller item");
+                require(((Number) call(storage, "offer", new ItemStack(Material.COPPER_INGOT))).intValue() == 0, "storage exceeded cap");
+                require(((Number) call(storage, "getTotalAmount")).intValue() == 30, "wrong storage total");
                 Map<?, ?> models = (Map<?, ?>) call(singleton("premium.blockdisplay.option.BlockDisplayOption"), "getCustomBlockInstances");
                 Object values = models.get(inst);
                 require(values instanceof Collection<?> && ((Collection<?>) values).size() == 1, "expected one generator model root");
@@ -355,7 +366,12 @@ public final class MinecraftHarness extends JavaPlugin {
                 require(crafting("physical") != null, "physical crafting runtime not restored");
                 if (premium) {
                     require(instance("virtual") != null && bool(call(crafting("virtual"), "isVirtual")), "virtual instance lost");
-                    require(instance("copper") != null, "generator instance lost");
+                    Object generator = instance("copper");
+                    require(generator != null, "generator instance lost");
+                    require(center("copper").getBlock().getType() == Material.BARRIER, "generator barrier lost after restart");
+                    Object storage = unwrap(call(singleton("manager.StorageManager"), "getStorage", generator, "output"));
+                    require(storage != null && ((Number) call(storage, "getTotalAmount")).intValue() == 30,
+                            "generator output lost after restart");
                     require(instance("private") != null, "private instance lost");
                 }
             }
