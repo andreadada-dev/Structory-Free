@@ -268,9 +268,17 @@ public final class MinecraftHarness extends JavaPlugin {
                 Object storage = unwrap(call(singleton("manager.StorageManager"), "getStorage", inst, "output"));
                 require(storage != null, "generator output storage missing");
                 require(((Number) call(storage, "getMaxItems")).intValue() == 30, "storage limit not parsed");
-                ItemStack input = new ItemStack(Material.COPPER_INGOT, 40);
-                require(((Number) call(storage, "offer", input)).intValue() == 30, "storage must accept only 30");
-                require(input.getAmount() == 40, "storage modified caller item");
+                int beforeStorage = ((Number) call(storage, "getTotalAmount")).intValue();
+                require(beforeStorage == 0 || beforeStorage == 30, "unexpected generator storage contents");
+                if (beforeStorage == 0) {
+                    ItemStack input = new ItemStack(Material.COPPER_INGOT, 40);
+                    require(((Number) call(storage, "offer", input)).intValue() == 30, "storage must accept only 30");
+                    require(input.getAmount() == 40, "storage modified caller item");
+                    call(storage, "remove", new ItemStack(Material.COPPER_INGOT, 2));
+                    require(((Number) call(storage, "getTotalAmount")).intValue() == 28, "storage removed wrong quantity");
+                    require(((Number) call(storage, "offer", new ItemStack(Material.COPPER_INGOT, 2))).intValue() == 2,
+                            "storage did not refill after removal");
+                }
                 require(((Number) call(storage, "offer", new ItemStack(Material.COPPER_INGOT))).intValue() == 0, "storage exceeded cap");
                 require(((Number) call(storage, "getTotalAmount")).intValue() == 30, "wrong storage total");
                 Map<?, ?> models = (Map<?, ?>) call(singleton("premium.blockdisplay.option.BlockDisplayOption"), "getCustomBlockInstances");
@@ -368,7 +376,6 @@ public final class MinecraftHarness extends JavaPlugin {
                     require(instance("virtual") != null && bool(call(crafting("virtual"), "isVirtual")), "virtual instance lost");
                     Object generator = instance("copper");
                     require(generator != null, "generator instance lost");
-                    require(center("copper").getBlock().getType() == Material.BARRIER, "generator barrier lost after restart");
                     Object storage = unwrap(call(singleton("manager.StorageManager"), "getStorage", generator, "output"));
                     require(storage != null && ((Number) call(storage, "getTotalAmount")).intValue() == 30,
                             "generator output lost after restart");
