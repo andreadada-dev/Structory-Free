@@ -33,7 +33,10 @@ jobs:
           versions = [("26.3", 25)]
           if os.environ.get("FULL", "").lower() == "true":
               versions = [("1.19.4", 17), ("1.20.6", 21), ("1.21.11", 21), ("26.1.2", 25), ("26.2", 25), ("26.3", 25)]
-          print("matrix=" + json.dumps({"include": [{"platform": p, "version": v, "java": j} for v, j in versions for p in ["paper", "folia", "spigot"]]}))
+          targets = [{"platform": p, "version": v, "java": j} for v, j in versions for p in ["paper", "folia", "spigot"]]
+          if len(versions) == 1:
+              targets.append({"platform": "paper", "version": "1.19.4", "java": 17})
+          print("matrix=" + json.dumps({"include": targets}))
           PY
 
   real-server:
