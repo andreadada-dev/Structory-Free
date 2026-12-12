@@ -258,7 +258,9 @@ def run_server(args, root, jar, port, phase):
     # which the client might not see). Do not fail on unrelated vanilla warnings.
     fatal = re.compile(r"STRUCTORY_E2E FAIL|Error occurred while (?:enabling|disabling) Structory"
                        r"|Could not pass event .* to Structory|\[Structory\].*(?:Exception|Error)"
-                       r"|Structory reload failed|Thread failed main thread check|Cannot access .*region|not owned by current region",
+                       r"|Structory reload failed|Thread failed main thread check|Cannot access .*region|not owned by current region"
+                       r"|(?:Location|Entity|Global) task for Structory.*generated an exception"
+                       r"|ConfigurationSerialization.*AttributeModifier.*deserialization",
                        re.IGNORECASE)
     if fatal.search(contents):
         raise RuntimeError("Server log contains plugin or region-scheduler errors")
@@ -275,7 +277,8 @@ def main():
     parser.add_argument("--plugin", required=True, type=Path)
     parser.add_argument("--harness", required=True, type=Path)
     parser.add_argument("--cache", type=Path, default=Path.home() / ".cache/structory-e2e")
-    parser.add_argument("--work-dir", type=Path)
+    parser.add_argument("--work-dir", type=Path, help="Explicit working directory to preserve for debugging")
+    parser.add_argument("--keep-work-dir", action="store_true", help="Keep the auto-created disposable world")
     args = parser.parse_args()
     args.plugin = args.plugin.resolve()
     args.harness = args.harness.resolve()
@@ -309,6 +312,11 @@ def main():
             print(f"\n--- {log.name} (tail) ---", file=sys.stderr)
             print("\n".join(log.read_text(errors="replace").splitlines()[-180:]), file=sys.stderr)
         raise
+    finally:
+        # Persistent Docker runners must not accumulate disposable worlds.
+        # Never delete a user-specified working directory.
+        if args.work_dir is None and not args.keep_work_dir:
+            shutil.rmtree(root)
 
 
 if __name__ == "__main__":
