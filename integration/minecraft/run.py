@@ -59,7 +59,12 @@ def server_jar(platform: str, version: str, cache: Path) -> Path:
             raise RuntimeError(f"Unexpected download API response: {builds}")
         stable = [b for b in builds if b.get("channel") == "STABLE" and b.get("downloads", {}).get("server:default")]
         if not stable:
-            raise RuntimeError(f"No stable {platform} build published for {version}; do not count as a pass")
+            # Some historical Folia lines were only released as alpha/beta.
+            # Keep those rows explicitly labelled rather than inventing stable builds.
+            if platform == "folia" and version != "26.3":
+                stable = [b for b in builds if b.get("downloads", {}).get("server:default")]
+            if not stable:
+                raise RuntimeError(f"No downloadable {platform} build for {version}; do not count as a pass")
         build = max(stable, key=lambda b: b["id"])
         info = build["downloads"]["server:default"]
         download(info["url"], jar)
@@ -67,7 +72,7 @@ def server_jar(platform: str, version: str, cache: Path) -> Path:
         if not expected or hashlib.sha256(jar.read_bytes()).hexdigest().lower() != expected.lower():
             jar.unlink(missing_ok=True)
             raise RuntimeError("Missing or incorrect official server SHA256")
-        print(f"Selected {platform} {version} build {build['id']}, SHA256 {expected}", flush=True)
+        print(f"Selected {platform} {version} build {build['id']} ({build['channel']}), SHA256 {expected}", flush=True)
     if not zipfile.is_zipfile(jar):
         raise RuntimeError("Downloaded server is not a valid JAR")
     return jar
@@ -251,8 +256,8 @@ def run_server(args, root, jar, port, phase):
     # These conditions invalidate a nominal PASS (including asynchronous errors
     # which the client might not see). Do not fail on unrelated vanilla warnings.
     fatal = re.compile(r"STRUCTORY_E2E FAIL|Error occurred while (?:enabling|disabling) Structory"
-                       r"|Could not pass event .* to Structory|\\[Structory\\].*(?:Exception|Error)"
-                       r"|Thread failed main thread check|Cannot access .*region|not owned by current region",
+                       r"|Could not pass event .* to Structory|\[Structory\].*(?:Exception|Error)"
+                       r"|Structory reload failed|Thread failed main thread check|Cannot access .*region|not owned by current region",
                        re.IGNORECASE)
     if fatal.search(contents):
         raise RuntimeError("Server log contains plugin or region-scheduler errors")
