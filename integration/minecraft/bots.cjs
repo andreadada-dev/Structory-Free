@@ -119,6 +119,8 @@ async function main() {
   await stage(alice, 'saved-item-save');
   await stage(alice, 'saved-item-get');
   await stage(alice, 'setup');
+  // Bob must not accidentally pick up the first physical craft's world reward.
+  await stage(bob, 'go-far');
   await stage(alice, 'go-physical');
   for (const name of ['deposit-apple', 'deposit-wrong', 'wrong-craft', 'wrong-result',
     'deposit-correct', 'physical-craft']) await stage(alice, name);
