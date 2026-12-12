@@ -252,8 +252,19 @@ def run_server(args, root, jar, port, phase):
             if before is not None and model.read_bytes() != before:
                 raise RuntimeError("User-customized generator JSON was overwritten during reload")
         finally:
-            stop(process)
+            if phase == "crash":
+                if process.poll() is None:
+                    try:
+                        process.wait(timeout=15)
+                    except subprocess.TimeoutExpired:
+                        stop(process)
+                if process.returncode != 75:
+                    raise RuntimeError(f"Expected forced storage crash exit 75, got {process.returncode}")
+            else:
+                stop(process)
     contents = log.read_text(errors="replace")
+    if phase == "crash" and "STRUCTORY_E2E CRASH storage-debited" not in contents:
+        raise RuntimeError("Forced exit did not occur at the real storage debit checkpoint")
     # These conditions invalidate a nominal PASS (including asynchronous errors
     # which the client might not see). Do not fail on unrelated vanilla warnings.
     fatal = re.compile(r"STRUCTORY_E2E FAIL|Error occurred while (?:enabling|disabling) Structory"
@@ -302,6 +313,9 @@ def main():
         prepare(root, args.plugin, args.harness, args.edition, port)
         fingerprint = run_server(args, root, jar, port, "initial")
         run_server(args, root, jar, port, "restart")
+        if args.edition == "premium":
+            run_server(args, root, jar, port, "crash")
+            run_server(args, root, jar, port, "recovery")
         if fingerprint:
             model = root / "plugins/Structory/blockdisplay/generator_1.json"
             if hashlib.sha256(model.read_bytes()).hexdigest() != fingerprint:
@@ -310,7 +324,7 @@ def main():
         summary = os.environ.get("GITHUB_STEP_SUMMARY")
         if summary:
             with open(summary, "a") as out:
-                out.write(f"\n- PASS: {args.edition} / {args.platform} / {args.version}: actual server + two clients + restart.\n")
+                out.write(f"\n- PASS: {args.edition} / {args.platform} / {args.version}: actual server + two clients + restart (Premium also forced storage crash + recovery).\n")
     except BaseException:
         for log in sorted(root.glob("*.log")):
             print(f"\n--- {log.name} (tail) ---", file=sys.stderr)

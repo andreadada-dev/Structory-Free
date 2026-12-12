@@ -316,6 +316,40 @@ public final class MinecraftHarness extends JavaPlugin {
                         .filter(e -> e instanceof Display && e.getVehicle() == null && e.isValid()).count();
                 require(roots == 1, "expected exactly one actual display root, found " + roots);
             }
+            case "storage-crash" -> {
+                require(premium, "storage crash test is Premium only");
+                Object inst = instance("copper");
+                Object storage = unwrap(call(singleton("manager.StorageManager"), "getStorage", inst, "output"));
+                require(((Number) call(storage, "getTotalAmount")).intValue() == 30, "storage must be funded before crash");
+                p.getInventory().clear();
+                p.saveData();
+                // This observer is private in production. Only the test harness
+                // in its isolated JVM installs a forced-termination checkpoint.
+                var checkpoint = type("persistence.transaction.CraftingTransactionService").getDeclaredField("checkpointObserver");
+                checkpoint.setAccessible(true);
+                checkpoint.set(null, (java.util.function.Consumer<String>) stageName -> {
+                    if ("storage-debited".equals(stageName)) {
+                        System.out.println("STRUCTORY_E2E CRASH storage-debited");
+                        System.out.flush();
+                        Runtime.getRuntime().halt(75);
+                    }
+                });
+                click(p, center("copper").getBlock(), false);
+                throw new AssertionError("storage transaction did not reach forced crash checkpoint");
+            }
+            case "storage-recovery" -> {
+                Object inst = instance("copper");
+                Object storage = unwrap(call(singleton("manager.StorageManager"), "getStorage", inst, "output"));
+                require(((Number) call(storage, "getTotalAmount")).intValue() == 0, "source debit was not persisted or generator replayed");
+                require(count(p, Material.COPPER_INGOT) == 0, "unexpected reward after crash");
+                require(bool(call(type("persistence.transaction.CraftingTransactionService"), "storageBlocked", ids.get("copper"))),
+                        "interrupted transfer did not block the source");
+                require(Files.isRegularFile(structory.getDataFolder().toPath().resolve("inventory-transactions")
+                        .resolve(p.getUniqueId() + ".pending")), "interrupted transfer journal missing");
+                click(p, center("copper").getBlock(), false);
+                require(count(p, Material.COPPER_INGOT) == 0, "interrupted withdrawal replayed");
+                require(((Number) call(storage, "getTotalAmount")).intValue() == 0, "blocked source changed");
+            }
             case "privacy-owner", "privacy-denied" -> {
                 Object inst = instance("private");
                 Object privacy = call(singleton("premium.privacy.option.PrivacyOption"), "getPrivacy", inst);

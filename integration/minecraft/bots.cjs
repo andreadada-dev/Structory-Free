@@ -101,6 +101,23 @@ async function main() {
   let alice = await connect('E2EAlice');
   const bob = await connect('E2EBob');
   await stage(alice, 'boot');
+  if (phase === 'crash') {
+    await stage(alice, 'go-copper');
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Expected forced server exit')), 45000);
+      const ended = () => { clearTimeout(timer); resolve(); };
+      alice.once('end', ended);
+      alice.once('error', ended);
+      alice.chat('/e2e storage-crash');
+    });
+    return;
+  }
+  if (phase === 'recovery') {
+    await stage(alice, 'go-copper');
+    await delay(6500); // exceeds generator interval
+    await stage(alice, 'storage-recovery');
+    return;
+  }
   await preview(alice, bob);
   if (phase === 'restart') {
     await stage(alice, 'restart');
