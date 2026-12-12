@@ -262,7 +262,11 @@ def run_server(args, root, jar, port, phase):
                        r"|(?:Location|Entity|Global) task for Structory.*generated an exception"
                        r"|ConfigurationSerialization.*AttributeModifier.*deserialization",
                        re.IGNORECASE)
-    if fatal.search(contents):
+    matches = [line for line in contents.splitlines() if fatal.search(line)]
+    if matches:
+        print("Matched fatal server log lines:", file=sys.stderr)
+        for line in matches[:60]:
+            print(line, file=sys.stderr)
         raise RuntimeError("Server log contains plugin or region-scheduler errors")
     if args.edition == "premium" and before is not None:
         return hashlib.sha256(before).hexdigest()
