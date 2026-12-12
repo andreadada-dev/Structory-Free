@@ -2,6 +2,7 @@ package me.mrbast.structory.structure.builder;
 
 import me.mrbast.structory.structure.orientation.LevelOrientation;
 import org.bukkit.Location;
+import me.mrbast.structory.util.SchedulerUtil;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -16,6 +17,14 @@ public class StructureBuilder implements Cloneable {
 
     public void build(LevelOrientation orientation, Location location){
         builders.forEach(builder -> builder.build(orientation, location));
+    }
+
+    public void buildRegionAware(LevelOrientation orientation, Location location) {
+        builders.forEach(builder -> {
+            Location target = builder instanceof Offset
+                    ? ((Offset) builder).getOffsetLocation(orientation, location) : location;
+            SchedulerUtil.region(target, () -> builder.build(orientation, location));
+        });
     }
 
     public Set<Builder> getBuilders() {
