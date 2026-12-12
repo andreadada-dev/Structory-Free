@@ -116,6 +116,57 @@ public final class MinecraftHarness extends JavaPlugin {
                 require(p.hasPermission("structory.cmd.preview") == expected, "preview permission mismatch");
             }
             case "setup" -> setup(p);
+            case "saved-item-save" -> {
+                p.getInventory().clear();
+                ItemStack item = new ItemStack(Material.GOLD_INGOT, 3);
+                var meta = item.getItemMeta();
+                require(meta != null, "missing item metadata");
+                meta.setDisplayName("Structory E2E");
+                meta.getPersistentDataContainer().set(new org.bukkit.NamespacedKey(structory, "e2e"),
+                        org.bukkit.persistence.PersistentDataType.STRING, "persistent-value");
+                item.setItemMeta(meta);
+                p.getInventory().setItemInMainHand(item);
+                require(p.performCommand("structory item save e2e_saved"), "saved item command rejected");
+                require(bool(call(singleton("manager.SavedItemManager"), "has", "e2e_saved")), "saved item not registered");
+                p.getInventory().clear();
+            }
+            case "saved-item-get" -> {
+                p.getInventory().clear();
+                require(p.performCommand("structory item get e2e_saved"), "get command rejected");
+                ItemStack item = null;
+                for (ItemStack stack : p.getInventory().getStorageContents()) if (stack != null && stack.getType() == Material.GOLD_INGOT) item = stack;
+                require(item != null && item.getAmount() == 3 && item.hasItemMeta(), "saved item quantity or metadata lost");
+                require("persistent-value".equals(item.getItemMeta().getPersistentDataContainer().get(
+                        new org.bukkit.NamespacedKey(structory, "e2e"), org.bukkit.persistence.PersistentDataType.STRING)),
+                        "saved custom data lost");
+                require(item.getItemMeta().getDisplayName().contains("Structory E2E"), "saved item title lost");
+                p.getInventory().clear();
+            }
+            case "browser-owner" -> {
+                require(p.performCommand("structory recipes " + ids.get("private") + " e2e_recipe"), "recipe browser command failed");
+            }
+            case "browser-denied" -> {
+                // Non-OP has browser permissions only, so denial must come from privacy.
+                var attachment = p.addAttachment(this);
+                attachment.setPermission("structory.cmd.use", true);
+                attachment.setPermission("structory.cmd.recipes", true);
+                require(p.performCommand("structory recipes " + ids.get("private") + " e2e_recipe"), "recipe browser command failed");
+            }
+            case "race-reset" -> {
+                p.getInventory().clear();
+                Location c = center("physical");
+                for (Entity e : c.getWorld().getNearbyEntities(c.clone().add(0.5, 1, 0.5), 2, 2, 2)) {
+                    if (e instanceof Item item && item.getItemStack().getType() == Material.DIAMOND) e.remove();
+                }
+            }
+            case "race-trigger" -> click(p, center("physical").getBlock(), false);
+            case "race-result" -> {
+                Player other = Bukkit.getPlayerExact("E2EBob");
+                require(other != null, "second player is missing");
+                require(occupied(crafting("physical")) == 0, "concurrent craft left inputs");
+                require(rewards(p, "physical") + count(other, Material.DIAMOND) == 1, "concurrent players duplicated/lost reward");
+                require(!bool(call(crafting("physical"), "isBusy")), "concurrent craft left altar busy");
+            }
             case "deposit-apple" -> deposit(p, "physical", 0, Material.APPLE);
             case "deposit-wrong" -> deposit(p, "physical", 1, Material.STONE);
             case "wrong-craft" -> {
