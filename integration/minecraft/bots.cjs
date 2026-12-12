@@ -100,6 +100,7 @@ async function main() {
   await preview(alice, bob);
   if (phase === 'restart') {
     await stage(alice, 'restart');
+    await stage(alice, 'saved-item-get');
     if (premium) {
       await stage(alice, 'go-copper');
       await delay(2000);
@@ -108,6 +109,8 @@ async function main() {
     return;
   }
   await stage(alice, 'region');
+  await stage(alice, 'saved-item-save');
+  await stage(alice, 'saved-item-get');
   await stage(alice, 'setup');
   await stage(alice, 'go-physical');
   for (const name of ['deposit-apple', 'deposit-wrong', 'wrong-craft', 'wrong-result',
@@ -119,6 +122,14 @@ async function main() {
   await stage(alice, 'physical-replay');
   await delay(2000);
   await stage(alice, 'physical-result');
+  await stage(bob, 'go-physical');
+  await stage(alice, 'race-reset');
+  await stage(bob, 'race-reset');
+  await stage(alice, 'deposit-apple');
+  await stage(alice, 'deposit-correct');
+  await Promise.all([stage(alice, 'race-trigger'), stage(bob, 'race-trigger')]);
+  await delay(5000);
+  await stage(alice, 'race-result');
   if (premium) {
     await stage(alice, 'go-copper');
     await stage(alice, 'copper');
@@ -126,6 +137,18 @@ async function main() {
     await stage(alice, 'privacy-owner');
     await stage(bob, 'go-private');
     await stage(bob, 'privacy-denied');
+    const browserOpening = event(alice, 'windowOpen');
+    await stage(alice, 'browser-owner');
+    const browser = await browserOpening;
+    assert(browser.slots.length > 0, 'recipe browser is empty');
+    alice.closeWindow(browser);
+    let deniedBrowser = false;
+    const onDeniedBrowser = () => { deniedBrowser = true; };
+    bob.on('windowOpen', onDeniedBrowser);
+    await stage(bob, 'browser-denied');
+    await delay(1500);
+    bob.removeListener('windowOpen', onDeniedBrowser);
+    assert(!deniedBrowser, 'non-owner opened private recipe browser');
     await stage(alice, 'go-virtual');
     await stage(bob, 'go-virtual');
     await stage(alice, 'virtual-stage');
@@ -150,6 +173,7 @@ async function main() {
   await delay(5000);
   await stage(alice, 'boot');
   await stage(alice, 'restart');
+  await stage(alice, 'saved-item-get');
   if (premium) {
     await stage(alice, 'go-copper');
     await delay(1500);
