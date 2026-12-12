@@ -168,6 +168,17 @@ public final class MinecraftHarness extends JavaPlugin {
                 meta.setDisplayName("Structory E2E");
                 meta.getPersistentDataContainer().set(new org.bukkit.NamespacedKey(structory, "e2e"),
                         org.bukkit.persistence.PersistentDataType.STRING, "persistent-value");
+                @SuppressWarnings("unchecked")
+                var booleanType = (org.bukkit.persistence.PersistentDataType<Byte, Boolean>)
+                        call(call(type("version.Version"), "getInstance"), "persistentDataTypeBoolean");
+                var trueKey = new org.bukkit.NamespacedKey(structory, "e2e_true");
+                var falseKey = new org.bukkit.NamespacedKey(structory, "e2e_false");
+                meta.getPersistentDataContainer().set(trueKey, booleanType, true);
+                meta.getPersistentDataContainer().set(falseKey, booleanType, false);
+                require(Byte.valueOf((byte) 1).equals(meta.getPersistentDataContainer().get(trueKey, org.bukkit.persistence.PersistentDataType.BYTE)),
+                        "Boolean true not encoded as byte 1");
+                require(Byte.valueOf((byte) 0).equals(meta.getPersistentDataContainer().get(falseKey, org.bukkit.persistence.PersistentDataType.BYTE)),
+                        "Boolean false not encoded as byte 0");
                 item.setItemMeta(meta);
                 p.getInventory().setItemInMainHand(item);
                 require(p.performCommand("structory item save e2e_saved"), "saved item command rejected");
@@ -183,6 +194,14 @@ public final class MinecraftHarness extends JavaPlugin {
                 require("persistent-value".equals(item.getItemMeta().getPersistentDataContainer().get(
                         new org.bukkit.NamespacedKey(structory, "e2e"), org.bukkit.persistence.PersistentDataType.STRING)),
                         "saved custom data lost");
+                @SuppressWarnings("unchecked")
+                var booleanType = (org.bukkit.persistence.PersistentDataType<Byte, Boolean>)
+                        call(call(type("version.Version"), "getInstance"), "persistentDataTypeBoolean");
+                var data = item.getItemMeta().getPersistentDataContainer();
+                require(Boolean.TRUE.equals(data.get(new org.bukkit.NamespacedKey(structory, "e2e_true"), booleanType)),
+                        "persisted Boolean true lost");
+                require(Boolean.FALSE.equals(data.get(new org.bukkit.NamespacedKey(structory, "e2e_false"), booleanType)),
+                        "persisted Boolean false lost");
                 require(item.getItemMeta().getDisplayName().contains("Structory E2E"), "saved item title lost");
                 p.getInventory().clear();
             }
