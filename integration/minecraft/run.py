@@ -167,11 +167,12 @@ def prepare(root: Path, plugin: Path, harness: Path, edition: str, port: int):
     (recipes / "e2e.yml").write_text(RECIPE)
     (root / "eula.txt").write_text("eula=true\n")
     (root / "server.properties").write_text(
-        f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nenforce-secure-profile=false\n"
+        f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nenforce-secure-profile=false\nwhite-list=true\nenforce-whitelist=true\n"
         "enable-rcon=false\nenable-query=false\nspawn-protection=0\nlevel-type=minecraft:flat\n"
         "generate-structures=false\nview-distance=4\nsimulation-distance=4\nmax-players=4\n"
         "allow-nether=false\nspawn-monsters=false\nspawn-animals=false\n"
         "difficulty=peaceful\nmotd=Structory CI test server\n")
+    (root / "whitelist.json").write_text(json.dumps([{"uuid": offline_uuid(name), "name": name} for name in ("E2EAlice", "E2EBob")]))
     (root / "ops.json").write_text(json.dumps([{
         "uuid": offline_uuid("E2EAlice"), "name": "E2EAlice", "level": 4,
         "bypassesPlayerLimit": False
