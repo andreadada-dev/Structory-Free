@@ -1,6 +1,10 @@
 package me.mrbast.structory.config;
 
 import me.mrbast.dadaconfig.logic.VersionableConfig;
+import me.mrbast.dadaconfig.logic.RuntimeConfig;
+import java.io.File;
+import java.util.Locale;
+import java.util.logging.Level;
 import me.mrbast.structory.Structory;
 import me.mrbast.structory.manager.SavedItemManager;
 import me.mrbast.structory.saveditem.SavedItemProvider;
@@ -14,16 +18,21 @@ public class DirectorySavedItemConfig extends VersionableConfig {
 
     @Override
     public void load() {
-        initDirectory("customitem", true, file -> {
-            if (!file.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".yml")) return;
-
+        // Extract missing defaults without replacing existing user files.
+        initDirectory("customitem");
+        // Use the physical file path and current version groups, not the name
+        // of a YAML root. Ignore backup and temporary files before parsing.
+        for (File file : getApplicableFiles("customitem")) {
+            if (!file.getName().toLowerCase(Locale.ROOT).endsWith(".yml")) continue;
             try {
-                Optional<SavedItemProvider> instance = file.read(SavedItemProvider.class);
-                instance.ifPresent(savedItemProvider -> SavedItemManager.getInstance().register(savedItemProvider));
+                new RuntimeConfig(file, config -> {
+                    Optional<SavedItemProvider> instance = config.read(SavedItemProvider.class);
+                    instance.ifPresent(savedItemProvider -> SavedItemManager.getInstance().register(savedItemProvider));
+                }).load();
             } catch (Exception e) {
-                Structory.getPlugin(Structory.class).getLogger().severe(
-                        "Error while loading '" + file.getName() + "' saved item file, it can be an error due to backporting the file from newer version");
+                Structory.getPlugin(Structory.class).getLogger().log(Level.WARNING,
+                        "Could not load saved item file " + file, e);
             }
-        });
+        }
     }
 }
