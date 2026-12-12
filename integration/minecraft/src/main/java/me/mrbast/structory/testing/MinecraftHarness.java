@@ -45,6 +45,8 @@ public final class MinecraftHarness extends JavaPlugin {
     private boolean premium;
     private final Map<String, UUID> ids = new ConcurrentHashMap<>();
     private final Map<UUID, Object> oldSessions = new ConcurrentHashMap<>();
+    private final Map<UUID, ItemStack[]> previewInventories = new ConcurrentHashMap<>();
+    private final Map<UUID, ItemStack> previewItems = new ConcurrentHashMap<>();
     private Path state;
 
     @Override public void onEnable() {
@@ -139,6 +141,19 @@ public final class MinecraftHarness extends JavaPlugin {
                 require(click.isCancelled(), "read-only catalogue click not cancelled");
                 require(snapshot.equals(top.getItem(10)), "catalogue item mutated");
                 require(java.util.Arrays.equals(before, p.getInventory().getStorageContents()), "catalogue modified player inventory");
+                previewInventories.put(p.getUniqueId(), before);
+                previewItems.put(p.getUniqueId(), snapshot);
+            }
+            case "preview-verify" -> {
+                // Mineflayer can predict a cursor item before the cancellation
+                // packet arrives. Use the authoritative server inventory.
+                ItemStack[] before = previewInventories.remove(p.getUniqueId());
+                ItemStack original = previewItems.remove(p.getUniqueId());
+                require(before != null && original != null, "preview baseline missing");
+                org.bukkit.inventory.Inventory top = (org.bukkit.inventory.Inventory) call(p.getOpenInventory(), "getTopInventory");
+                require(top.getSize() == 45 && original.equals(top.getItem(10)), "native click changed the catalogue");
+                require(p.getItemOnCursor().getType().isAir(), "native click transferred a GUI item");
+                require(java.util.Arrays.equals(before, p.getInventory().getStorageContents()), "native click changed player inventory");
             }
             case "permissions" -> {
                 boolean expected = p.getName().equals("E2EAlice");
@@ -234,6 +249,9 @@ public final class MinecraftHarness extends JavaPlugin {
                 Object model = ((Collection<?>) values).iterator().next();
                 Entity entity = (Entity) call(model, "getEntity");
                 require(entity != null && entity.isValid() && hasDisplay(entity), "generator has no live display entity");
+                long roots = entity.getWorld().getNearbyEntities(entity.getLocation(), 1.5, 1.5, 1.5).stream()
+                        .filter(e -> e instanceof Display && e.getVehicle() == null && e.isValid()).count();
+                require(roots == 1, "expected exactly one actual display root, found " + roots);
             }
             case "privacy-owner", "privacy-denied" -> {
                 Object inst = instance("private");
