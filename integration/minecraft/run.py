@@ -106,9 +106,9 @@ def fixture(key: str, material: str, options: str = "") -> str:
             X: STONE
             D: {material}
           main:
-            - "***"
-            - "XDX"
-            - "***"
+            - "*X*"
+            - "*D*"
+            - "*X*"
 '''
 
 
