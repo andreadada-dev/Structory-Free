@@ -10,7 +10,7 @@ permissions:
   packages: write
 
 env:
-  DADACONFIG_REF: 9b099aed56fce15c59a6921e56caa53dce16d8e0
+  DADACONFIG_REF: 126fc9625f48d00e25ad5f0b1e9e7b6000573447
   DADAPLATFORM_REF: a70fad0760aeb68e22b45d2e6fa30f291c9d2066
 
 jobs:
