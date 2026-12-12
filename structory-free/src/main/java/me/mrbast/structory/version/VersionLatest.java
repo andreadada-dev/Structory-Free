@@ -113,7 +113,13 @@ public class VersionLatest extends Version {
 
     @Override
     public PersistentDataType<Byte, Boolean> persistentDataTypeBoolean() {
-        return PersistentDataType.BOOLEAN;
+        try {
+            return PersistentDataType.BOOLEAN;
+        } catch (NoSuchFieldError unavailable) {
+            // Some 1.19.4 implementations lack Bukkit's native Boolean type.
+            // Reuse the legacy byte-backed codec (same on-disk primitive).
+            return new Version1718().persistentDataTypeBoolean();
+        }
     }
 
     @Override
