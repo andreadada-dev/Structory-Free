@@ -16,14 +16,26 @@ public class StructureBuilder implements Cloneable {
 
 
     public void build(LevelOrientation orientation, Location location){
+        if (SchedulerUtil.isFolia()) {
+            buildRegionAware(orientation, location);
+            return;
+        }
         builders.forEach(builder -> builder.build(orientation, location));
     }
 
     public void buildRegionAware(LevelOrientation orientation, Location location) {
-        builders.forEach(builder -> {
-            Location target = builder instanceof Offset
-                    ? ((Offset) builder).getOffsetLocation(orientation, location) : location;
-            SchedulerUtil.region(target, () -> builder.build(orientation, location));
+        buildNext(new java.util.ArrayList<>(builders).iterator(), orientation, location);
+    }
+
+    private void buildNext(java.util.Iterator<Builder> remaining, LevelOrientation orientation, Location location) {
+        if (!remaining.hasNext()) return;
+        Builder builder = remaining.next();
+        Runnable next = () -> buildNext(remaining, orientation, location);
+        Location target = builder instanceof Offset
+                ? ((Offset) builder).getOffsetLocation(orientation, location) : location;
+        SchedulerUtil.region(target, () -> {
+            builder.build(orientation, location);
+            next.run();
         });
     }
 
