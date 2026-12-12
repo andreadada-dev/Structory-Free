@@ -1,6 +1,11 @@
 package me.mrbast.structory.config;
 
 import me.mrbast.dadaconfig.logic.Config;
+import me.mrbast.dadaconfig.logic.RuntimeConfig;
+import me.mrbast.structory.Structory;
+import org.bukkit.configuration.InvalidConfigurationException;
+import java.io.File;
+import java.io.IOException;
 import me.mrbast.structory.event.LoadStructureInstance;
 import me.mrbast.structory.manager.ListenerManager;
 import me.mrbast.structory.manager.StructureInstanceManager;
@@ -15,15 +20,23 @@ public class DirectoryStructureInstanceConfig extends Config {
 
     @Override
     public void load() {
-        getAllSubFiles("instances", file -> {
-            if (!file.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".yml")) return;
-
-            Optional<StructureInstance> instance = file.read(StructureInstance.class);
-            instance.ifPresent(structureInstance -> {
-                StructureInstanceManager.getInstance().register(structureInstance);
-                structureInstance.init();
-                ListenerManager.getInstance().call(new LoadStructureInstance(structureInstance));
-            });
-        });
+        File directory = new File(Structory.getPlugin(Structory.class).getDataFolder(), "instances");
+        // Filter physical filenames BEFORE loading YAML. RuntimeConfig.getName()
+        // is the YAML root name, not the filename; it rejected every instance.
+        for (File file : getAllSubFiles(directory)) {
+            if (!file.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".yml")) continue;
+            try {
+                new RuntimeConfig(file, config -> {
+                    Optional<StructureInstance> instance = config.read(StructureInstance.class);
+                    instance.ifPresent(structureInstance -> {
+                        StructureInstanceManager.getInstance().register(structureInstance);
+                        structureInstance.init();
+                        ListenerManager.getInstance().call(new LoadStructureInstance(structureInstance));
+                    });
+                }).load();
+            } catch (IOException | InvalidConfigurationException ex) {
+                throw new IllegalStateException("Could not load structure instance " + file, ex);
+            }
+        }
     }
 }
