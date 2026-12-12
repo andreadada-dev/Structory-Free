@@ -21,7 +21,7 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <dadagui.version>2.8.1-SNAPSHOT</dadagui.version>
         <dadaplatform.version>26.3</dadaplatform.version>
-        <dadaconfig.version>1.6.2</dadaconfig.version>
+        <dadaconfig.version>1.6.3</dadaconfig.version>
         <paper.version>1.19.4-R0.1-SNAPSHOT</paper.version>
         <adventure.version>4.17.0</adventure.version>
         <junit.version>5.10.2</junit.version>
