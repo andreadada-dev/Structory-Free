@@ -111,6 +111,28 @@ public final class MinecraftHarness extends JavaPlugin {
                     require(!bool(call(virtual, "isVirtual", structure("e2e_disabled"))), "missing enabled flag activated virtual mode");
                 }
             }
+            case "preview-readonly" -> {
+                // In 26.3 the headless client cannot encode click_event lore hashes.
+                // Exercise the real Bukkit inventory listener with the real open view,
+                // using a server-injected click on the populated catalogue slot.
+                Object view = p.getOpenInventory();
+                org.bukkit.inventory.Inventory top = (org.bukkit.inventory.Inventory) call(view, "getTopInventory");
+                require(top.getSize() == 45, "preview not open");
+                ItemStack original = top.getItem(10);
+                require(original != null && !original.getType().isAir(), "catalogue slot missing");
+                ItemStack snapshot = original.clone();
+                ItemStack[] before = java.util.Arrays.stream(p.getInventory().getStorageContents())
+                        .map(i -> i == null ? null : i.clone()).toArray(ItemStack[]::new);
+                var click = (org.bukkit.event.inventory.InventoryClickEvent) make(
+                        org.bukkit.event.inventory.InventoryClickEvent.class, view,
+                        org.bukkit.event.inventory.InventoryType.SlotType.CONTAINER, 10,
+                        org.bukkit.event.inventory.ClickType.LEFT,
+                        org.bukkit.event.inventory.InventoryAction.PICKUP_ALL);
+                Bukkit.getPluginManager().callEvent(click);
+                require(click.isCancelled(), "read-only catalogue click not cancelled");
+                require(snapshot.equals(top.getItem(10)), "catalogue item mutated");
+                require(java.util.Arrays.equals(before, p.getInventory().getStorageContents()), "catalogue modified player inventory");
+            }
             case "permissions" -> {
                 boolean expected = p.getName().equals("E2EAlice");
                 require(p.hasPermission("structory.cmd.preview") == expected, "preview permission mismatch");
