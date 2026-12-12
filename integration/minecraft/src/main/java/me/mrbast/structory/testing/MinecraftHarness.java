@@ -269,18 +269,43 @@ public final class MinecraftHarness extends JavaPlugin {
                 require(storage != null, "generator output storage missing");
                 require(((Number) call(storage, "getMaxItems")).intValue() == 30, "storage limit not parsed");
                 int beforeStorage = ((Number) call(storage, "getTotalAmount")).intValue();
-                require(beforeStorage == 0 || beforeStorage == 30, "unexpected generator storage contents");
-                if (beforeStorage == 0) {
-                    ItemStack input = new ItemStack(Material.COPPER_INGOT, 40);
-                    require(((Number) call(storage, "offer", input)).intValue() == 30, "storage must accept only 30");
-                    require(input.getAmount() == 40, "storage modified caller item");
-                    call(storage, "remove", new ItemStack(Material.COPPER_INGOT, 2));
-                    require(((Number) call(storage, "getTotalAmount")).intValue() == 28, "storage removed wrong quantity");
-                    require(((Number) call(storage, "offer", new ItemStack(Material.COPPER_INGOT, 2))).intValue() == 2,
-                            "storage did not refill after removal");
-                }
+                require(beforeStorage > 0 && beforeStorage <= 30, "scheduled generator did not produce bounded output");
+                ItemStack input = new ItemStack(Material.COPPER_INGOT, 40);
+                require(((Number) call(storage, "offer", input)).intValue() == 30 - beforeStorage, "storage exceeded cap");
+                require(input.getAmount() == 40, "storage modified caller item");
                 require(((Number) call(storage, "offer", new ItemStack(Material.COPPER_INGOT))).intValue() == 0, "storage exceeded cap");
-                require(((Number) call(storage, "getTotalAmount")).intValue() == 30, "wrong storage total");
+
+                // Direct collection must preserve overflow and never open a GUI.
+                p.getInventory().clear();
+                for (int i = 0; i < p.getInventory().getStorageContents().length; i++)
+                    p.getInventory().setItem(i, new ItemStack(Material.COBBLESTONE, 64));
+                p.getInventory().setItem(0, new ItemStack(Material.COPPER_INGOT, 62));
+                click(p, generatorCenter.getBlock(), false);
+                require(count(p, Material.COPPER_INGOT) == 64, "direct withdrawal did not fill available space");
+                require(((Number) call(storage, "getTotalAmount")).intValue() == 28, "direct withdrawal lost overflow");
+                p.getInventory().clear();
+                click(p, generatorCenter.getBlock(), false);
+                require(count(p, Material.COPPER_INGOT) == 28, "right click did not collect remaining copper");
+                require(((Number) call(storage, "getTotalAmount")).intValue() == 0, "storage not emptied");
+                require(p.getOpenInventory().getTopInventory().getType() == org.bukkit.event.inventory.InventoryType.CRAFTING,
+                        "direct collection unexpectedly opened a GUI");
+
+                // Exercise the alternate polymorphic output on a real world.
+                Object drop = make(type("premium.generator.output.DropOutput"));
+                require(((Number) call(drop, "emit", inst, new ItemStack(Material.COPPER_INGOT, 3))).intValue() == 3,
+                        "drop output rejected a valid stack");
+                int dropped = generatorCenter.getWorld().getNearbyEntities(generatorCenter.clone().add(0.5, 1, 0.5), 2, 2, 2)
+                        .stream().filter(e -> e instanceof org.bukkit.entity.Item)
+                        .map(e -> (org.bukkit.entity.Item) e)
+                        .filter(e -> e.getItemStack().getType() == Material.COPPER_INGOT)
+                        .mapToInt(e -> e.getItemStack().getAmount()).sum();
+                require(dropped == 3, "drop output did not spawn actual world items");
+                generatorCenter.getWorld().getNearbyEntities(generatorCenter.clone().add(0.5, 1, 0.5), 2, 2, 2)
+                        .stream().filter(e -> e instanceof org.bukkit.entity.Item
+                                && ((org.bukkit.entity.Item) e).getItemStack().getType() == Material.COPPER_INGOT)
+                        .forEach(Entity::remove);
+                require(((Number) call(storage, "offer", new ItemStack(Material.COPPER_INGOT, 30))).intValue() == 30,
+                        "could not refill output for restart test");
                 Map<?, ?> models = (Map<?, ?>) call(singleton("premium.blockdisplay.option.BlockDisplayOption"), "getCustomBlockInstances");
                 Object values = models.get(inst);
                 require(values instanceof Collection<?> && ((Collection<?>) values).size() == 1, "expected one generator model root");
