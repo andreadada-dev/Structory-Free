@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  DADACONFIG_REF: a484e764a4ce285c5bbc2ad27e358bc37104421c
+  DADACONFIG_REF: 9b099aed56fce15c59a6921e56caa53dce16d8e0
   DADAPLATFORM_REF: a70fad0760aeb68e22b45d2e6fa30f291c9d2066
   DADAGUI_REF: 1b1944ec05240cdd4db3212695944636428ac3a2
 
@@ -79,7 +79,7 @@ jobs:
         run: sed -i 's#<artifactId>spigot</artifactId>#<artifactId>spigot-api</artifactId>#' deps/DadaConfig/pom.xml
 
       - name: Install DadaConfig
-        run: mvn -B -f deps/DadaConfig/pom.xml -DskipTests install
+        run: mvn -B -f deps/DadaConfig/pom.xml install
 
       - name: Install DadaPlatform
         run: mvn -B -f deps/DadaPlatform/pom.xml install
