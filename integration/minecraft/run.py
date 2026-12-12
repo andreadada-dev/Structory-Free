@@ -257,7 +257,7 @@ def run_server(args, root, jar, port, phase):
     # These conditions invalidate a nominal PASS (including asynchronous errors
     # which the client might not see). Do not fail on unrelated vanilla warnings.
     fatal = re.compile(r"STRUCTORY_E2E FAIL|Error occurred while (?:enabling|disabling) Structory"
-                       r"|Could not pass event .* to Structory|\[Structory\].*(?:Exception|Error)"
+                       r"|Could not pass event .* to Structory|(?:ERROR|SEVERE)\]:\s+\[Structory\]|WARN\]:\s+\[Structory\].*\b(?:Exception|Error)\b"
                        r"|Structory reload failed|Thread failed main thread check|Cannot access .*region|not owned by current region"
                        r"|(?:Location|Entity|Global) task for Structory.*generated an exception"
                        r"|ConfigurationSerialization.*AttributeModifier.*deserialization",
