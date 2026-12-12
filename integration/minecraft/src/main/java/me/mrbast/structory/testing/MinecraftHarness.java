@@ -100,6 +100,13 @@ public final class MinecraftHarness extends JavaPlugin {
                 require(adapter != null && adapter.getClass().getSimpleName().equals("VersionLatest"),
                         "unexpected adapter " + adapter);
                 require(structure("elder_altar") != null, "bundled Elder Altar missing");
+                Object saved = singleton("manager.SavedItemManager");
+                Object god = unwrap(call(saved, "get", "godapple"));
+                Object strange = unwrap(call(saved, "get", "strangeapple"));
+                require(god != null && ((ItemStack) call(god, "build")).getType() == Material.ENCHANTED_GOLDEN_APPLE,
+                        "bundled godapple missing or invalid");
+                require(strange != null && ((ItemStack) call(strange, "build")).getType() == Material.APPLE,
+                        "bundled strangeapple missing or invalid");
                 require(recipe("e2e_recipe") != null, "test recipe was not parsed");
                 require(structure("e2e_physical") != null, "physical fixture not parsed");
                 if (premium) {
@@ -210,7 +217,9 @@ public final class MinecraftHarness extends JavaPlugin {
             }
             case "physical-result" -> {
                 require(occupied(crafting("physical")) == 0, "crafting inputs remain");
-                require(rewards(p, "physical") == 1, "expected exactly one diamond reward");
+                int playerReward = count(p, Material.DIAMOND);
+                int droppedReward = worldRewards("physical");
+                require(playerReward + droppedReward == 1, "expected exactly one diamond reward; player=" + playerReward + ", world=" + droppedReward);
                 require(!bool(call(crafting("physical"), "isBusy")), "physical crafting remained busy");
             }
             case "physical-replay" -> {
