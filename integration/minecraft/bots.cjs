@@ -71,17 +71,14 @@ async function preview(alice, bob) {
   alice.chat('/structory preview');
   const window = await opening;
   assert(window && window.slots.length >= 45, 'preview did not open expected inventory');
-  // A real inventory click must not transfer a catalogue item to the cursor.
-  if (premium && version === '26.3') {
-    // The current protocol client cannot hash click_event lore on this version.
-    // The server-side test must still verify cancellation on the populated slot.
-    await stage(alice, 'preview-readonly');
-    console.log('PASS populated preview Bukkit click; native lore click unsupported by bot');
-  } else {
+  // Assert the real listener's cancellation in all editions. A native click
+  // is additionally exercised when the protocol client can encode the lore.
+  await stage(alice, 'preview-readonly');
+  if (!(premium && version === '26.3')) {
     await alice.clickWindow(10, 0, 0);
-    await delay(400);
+    await delay(800);
   }
-  assert(!alice.currentWindow || !alice.currentWindow.selectedItem, 'preview transferred a GUI item');
+  await stage(alice, 'preview-verify');
   if (alice.currentWindow) alice.closeWindow(alice.currentWindow);
   let deniedOpened = false;
   const opened = () => { deniedOpened = true; };
