@@ -1,0 +1,8 @@
+{
+  "name": "structory-minecraft-e2e",
+  "private": true,
+  "description": "Headless protocol clients used only against isolated loopback CI servers",
+  "dependencies": {
+    "@wp2508/mineflayer": "4.42.10"
+  }
+}

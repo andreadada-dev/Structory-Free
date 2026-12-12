@@ -12,6 +12,7 @@ import me.mrbast.structory.structure.layout.level.StructureLevels;
 
 import org.bukkit.Location;
 import org.bukkit.block.Block;
+import me.mrbast.structory.util.SchedulerUtil;
 import org.bukkit.util.Vector;
 
 import java.lang.reflect.Constructor;
@@ -111,9 +112,8 @@ public class StructureLayout implements Cloneable{
 
                 Orientation toAdd = orientation.from(new Orientation(checker.getXOffset(), checker.getzOffset(), LevelOrientation.EAST));
 
-                Block block = loc.add(toAdd.getX().doubleValue(), level.getYLevel(),  toAdd.getZ().doubleValue()).getBlock();
-
-                StructureProtection.getInstance().add(block.getLocation(), instance);;
+                Location protectedLocation = loc.add(toAdd.getX().doubleValue(), level.getYLevel(), toAdd.getZ().doubleValue());
+                StructureProtection.getInstance().add(new Location(protectedLocation.getWorld(), protectedLocation.getBlockX(), protectedLocation.getBlockY(), protectedLocation.getBlockZ()), instance);
             });
         });
 
@@ -136,7 +136,8 @@ public class StructureLayout implements Cloneable{
     public void build(LevelOrientation orientation, Location center) {
 
 
-        this.structureBuilder.build(orientation, center);
+        if (SchedulerUtil.isFolia()) this.structureBuilder.buildRegionAware(orientation, center);
+        else this.structureBuilder.build(orientation, center);
     }
 
     /*

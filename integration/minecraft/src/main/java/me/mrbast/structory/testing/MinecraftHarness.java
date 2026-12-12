@@ -1,0 +1,559 @@
+package me.mrbast.structory.testing;
+
+import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Display;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.Item;
+import org.bukkit.entity.Player;
+import org.bukkit.event.Event;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.plugin.Plugin;
+import org.bukkit.plugin.java.JavaPlugin;
+
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Collection;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Properties;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
+
+/**
+ * Test-only plugin. Uses real Bukkit players, worlds, events, inventories and
+ * the installed Structory plugin (not a mock or a second copy of its classes).
+ * Loaded only into the isolated loopback CI server.
+ */
+public final class MinecraftHarness extends JavaPlugin {
+    private static final String ROOT = "me.mrbast.structory.";
+    private Plugin structory;
+    private boolean premium;
+    private final Map<String, UUID> ids = new ConcurrentHashMap<>();
+    private final Map<UUID, Object> oldSessions = new ConcurrentHashMap<>();
+    private final Map<UUID, ItemStack[]> previewInventories = new ConcurrentHashMap<>();
+    private final Map<UUID, ItemStack> previewItems = new ConcurrentHashMap<>();
+    private Path state;
+
+    @Override public void onEnable() {
+        if (!Boolean.getBoolean("structory.e2e")) {
+            getLogger().severe("Refusing to run outside an explicitly enabled E2E server");
+            Bukkit.getPluginManager().disablePlugin(this);
+            return;
+        }
+        try {
+            structory = Bukkit.getPluginManager().getPlugin("Structory");
+            require(structory != null && structory.isEnabled(), "Structory did not enable");
+            premium = "premium".equals(System.getProperty("structory.e2e.edition"));
+            Files.createDirectories(getDataFolder().toPath());
+            state = getDataFolder().toPath().resolve("instances.properties");
+            if (Files.exists(state)) {
+                Properties saved = new Properties();
+                try (var in = Files.newInputStream(state)) { saved.load(in); }
+                for (String key : saved.stringPropertyNames()) ids.put(key, UUID.fromString(saved.getProperty(key)));
+            }
+            getLogger().info("STRUCTORY_E2E READY");
+        } catch (Throwable ex) {
+            getLogger().log(java.util.logging.Level.SEVERE, "STRUCTORY_E2E FAIL boot", ex);
+            Bukkit.getPluginManager().disablePlugin(this);
+        }
+    }
+
+    @Override public boolean onCommand(CommandSender sender, Command cmd, String label, String[] args) {
+        if (!(sender instanceof Player p) || !Boolean.getBoolean("structory.e2e")
+                || !p.getName().matches("E2E(Alice|Bob)") || args.length != 1) return false;
+        String stage = args[0];
+        try {
+            // Route even console-generated player commands through the actual shared scheduler.
+            call(type("util.SchedulerUtil"), "entity", p, (Runnable) () -> {
+                try {
+                    if (stage.startsWith("go-")) {
+                        go(p, stage, stage.substring(3));
+                    } else {
+                        run(p, stage);
+                        reply(p, stage, true, "");
+                    }
+                } catch (Throwable ex) { fail(p, stage, ex); }
+            });
+        } catch (Throwable ex) { fail(p, stage, ex); }
+        return true;
+    }
+
+    private void run(Player p, String stage) throws Exception {
+        switch (stage) {
+            case "boot" -> {
+                require(structory.isEnabled(), "plugin disabled");
+                require(Bukkit.getPluginCommand("structory") != null, "command missing");
+                Object adapter = call(type("version.Version"), "getInstance");
+                require(adapter != null && adapter.getClass().getSimpleName().equals("VersionLatest"),
+                        "unexpected adapter " + adapter);
+                require(structure("elder_altar") != null, "bundled Elder Altar missing");
+                Object saved = singleton("manager.SavedItemManager");
+                Object god = unwrap(call(saved, "get", "godapple"));
+                Object strange = unwrap(call(saved, "get", "strangeapple"));
+                require(god != null && ((ItemStack) call(god, "build")).getType() == Material.ENCHANTED_GOLDEN_APPLE,
+                        "bundled godapple missing or invalid");
+                require(strange != null && ((ItemStack) call(strange, "build")).getType() == Material.APPLE,
+                        "bundled strangeapple missing or invalid");
+                require(recipe("e2e_recipe") != null, "test recipe was not parsed");
+                require(structure("e2e_physical") != null, "physical fixture not parsed");
+                if (premium) {
+                    require(structure("copper_generator") != null, "Copper Generator missing");
+                    require(unwrap(call(singleton("displayblock.manager.CustomBlockManager"), "get", "generator_1")) != null,
+                            "versioned generator model missing");
+                    Object virtual = singleton("premium.virtual.VirtualOption");
+                    require(!bool(call(virtual, "isVirtual", structure("e2e_physical"))), "physical fixture became virtual");
+                    require(!bool(call(virtual, "isVirtual", structure("e2e_disabled"))), "missing enabled flag activated virtual mode");
+                }
+            }
+            case "preview-readonly" -> {
+                // In 26.3 the headless client cannot encode click_event lore hashes.
+                // Exercise the real Bukkit inventory listener with the real open view,
+                // using a server-injected click on the populated catalogue slot.
+                Object view = p.getOpenInventory();
+                org.bukkit.inventory.Inventory top = (org.bukkit.inventory.Inventory) call(view, "getTopInventory");
+                require(top.getSize() == 45, "preview not open");
+                ItemStack original = top.getItem(10);
+                require(original != null && !original.getType().isAir(), "catalogue slot missing");
+                ItemStack snapshot = original.clone();
+                ItemStack[] before = java.util.Arrays.stream(p.getInventory().getStorageContents())
+                        .map(i -> i == null ? null : i.clone()).toArray(ItemStack[]::new);
+                var click = (org.bukkit.event.inventory.InventoryClickEvent) make(
+                        org.bukkit.event.inventory.InventoryClickEvent.class, view,
+                        org.bukkit.event.inventory.InventoryType.SlotType.CONTAINER, 10,
+                        org.bukkit.event.inventory.ClickType.LEFT,
+                        org.bukkit.event.inventory.InventoryAction.PICKUP_ALL);
+                Bukkit.getPluginManager().callEvent(click);
+                require(click.isCancelled(), "read-only catalogue click not cancelled");
+                require(snapshot.equals(top.getItem(10)), "catalogue item mutated");
+                require(java.util.Arrays.equals(before, p.getInventory().getStorageContents()), "catalogue modified player inventory");
+                previewInventories.put(p.getUniqueId(), before);
+                previewItems.put(p.getUniqueId(), snapshot);
+            }
+            case "preview-verify" -> {
+                // Mineflayer can predict a cursor item before the cancellation
+                // packet arrives. Use the authoritative server inventory.
+                ItemStack[] before = previewInventories.remove(p.getUniqueId());
+                ItemStack original = previewItems.remove(p.getUniqueId());
+                require(before != null && original != null, "preview baseline missing");
+                org.bukkit.inventory.Inventory top = (org.bukkit.inventory.Inventory) call(p.getOpenInventory(), "getTopInventory");
+                require(top.getSize() == 45 && original.equals(top.getItem(10)), "native click changed the catalogue");
+                require(p.getItemOnCursor().getType().isAir(), "native click transferred a GUI item");
+                require(java.util.Arrays.equals(before, p.getInventory().getStorageContents()), "native click changed player inventory");
+            }
+            case "permissions" -> {
+                boolean expected = p.getName().equals("E2EAlice");
+                require(p.hasPermission("structory.cmd.preview") == expected, "preview permission mismatch");
+            }
+            case "setup" -> setup(p);
+            case "saved-item-save" -> {
+                p.getInventory().clear();
+                ItemStack item = new ItemStack(Material.GOLD_INGOT, 3);
+                var meta = item.getItemMeta();
+                require(meta != null, "missing item metadata");
+                meta.setDisplayName("Structory E2E");
+                meta.getPersistentDataContainer().set(new org.bukkit.NamespacedKey(structory, "e2e"),
+                        org.bukkit.persistence.PersistentDataType.STRING, "persistent-value");
+                @SuppressWarnings("unchecked")
+                var booleanType = (org.bukkit.persistence.PersistentDataType<Byte, Boolean>)
+                        call(call(type("version.Version"), "getInstance"), "persistentDataTypeBoolean");
+                var trueKey = new org.bukkit.NamespacedKey(structory, "e2e_true");
+                var falseKey = new org.bukkit.NamespacedKey(structory, "e2e_false");
+                meta.getPersistentDataContainer().set(trueKey, booleanType, true);
+                meta.getPersistentDataContainer().set(falseKey, booleanType, false);
+                require(Byte.valueOf((byte) 1).equals(meta.getPersistentDataContainer().get(trueKey, org.bukkit.persistence.PersistentDataType.BYTE)),
+                        "Boolean true not encoded as byte 1");
+                require(Byte.valueOf((byte) 0).equals(meta.getPersistentDataContainer().get(falseKey, org.bukkit.persistence.PersistentDataType.BYTE)),
+                        "Boolean false not encoded as byte 0");
+                item.setItemMeta(meta);
+                p.getInventory().setItemInMainHand(item);
+                require(p.performCommand("structory item save e2e_saved"), "saved item command rejected");
+                require(bool(call(singleton("manager.SavedItemManager"), "has", "e2e_saved")), "saved item not registered");
+                p.getInventory().clear();
+            }
+            case "saved-item-get" -> {
+                p.getInventory().clear();
+                require(p.performCommand("structory item get e2e_saved"), "get command rejected");
+                ItemStack item = null;
+                for (ItemStack stack : p.getInventory().getStorageContents()) if (stack != null && stack.getType() == Material.GOLD_INGOT) item = stack;
+                require(item != null && item.getAmount() == 3 && item.hasItemMeta(), "saved item quantity or metadata lost");
+                require("persistent-value".equals(item.getItemMeta().getPersistentDataContainer().get(
+                        new org.bukkit.NamespacedKey(structory, "e2e"), org.bukkit.persistence.PersistentDataType.STRING)),
+                        "saved custom data lost");
+                @SuppressWarnings("unchecked")
+                var booleanType = (org.bukkit.persistence.PersistentDataType<Byte, Boolean>)
+                        call(call(type("version.Version"), "getInstance"), "persistentDataTypeBoolean");
+                var data = item.getItemMeta().getPersistentDataContainer();
+                require(Boolean.TRUE.equals(data.get(new org.bukkit.NamespacedKey(structory, "e2e_true"), booleanType)),
+                        "persisted Boolean true lost");
+                require(Boolean.FALSE.equals(data.get(new org.bukkit.NamespacedKey(structory, "e2e_false"), booleanType)),
+                        "persisted Boolean false lost");
+                require(item.getItemMeta().getDisplayName().contains("Structory E2E"), "saved item title lost");
+                p.getInventory().clear();
+            }
+            case "browser-owner" -> {
+                require(p.performCommand("structory recipes " + ids.get("private") + " e2e_recipe"), "recipe browser command failed");
+            }
+            case "browser-denied" -> {
+                // Non-OP has browser permissions only, so denial must come from privacy.
+                var attachment = p.addAttachment(this);
+                attachment.setPermission("structory.cmd.use", true);
+                attachment.setPermission("structory.cmd.recipes", true);
+                require(p.performCommand("structory recipes " + ids.get("private") + " e2e_recipe"), "recipe browser command failed");
+            }
+            case "race-reset" -> {
+                p.getInventory().clear();
+                Location c = center("physical");
+                for (Entity e : c.getWorld().getNearbyEntities(c.clone().add(0.5, 1, 0.5), 2, 2, 2)) {
+                    if (e instanceof Item item && item.getItemStack().getType() == Material.DIAMOND) e.remove();
+                }
+            }
+            case "race-trigger" -> click(p, center("physical").getBlock(), false);
+            case "race-result" -> {
+                Player other = Bukkit.getPlayerExact("E2EBob");
+                require(other != null, "second player is missing");
+                require(occupied(crafting("physical")) == 0, "concurrent craft left inputs");
+                require(rewards(p, "physical") + count(other, Material.DIAMOND) == 1, "concurrent players duplicated/lost reward");
+                require(!bool(call(crafting("physical"), "isBusy")), "concurrent craft left altar busy");
+            }
+            case "deposit-apple" -> deposit(p, "physical", 0, Material.APPLE);
+            case "deposit-wrong" -> deposit(p, "physical", 1, Material.STONE);
+            case "wrong-craft" -> {
+                require(occupied(crafting("physical")) == 2, "wrong input did not occupy two slots");
+                require(count(p, Material.APPLE) == 0 && count(p, Material.STONE) == 0, "physical deposit did not debit inventory");
+                click(p, center("physical").getBlock(), false);
+            }
+            case "wrong-result" -> {
+                require(occupied(crafting("physical")) == 2, "wrong recipe consumed slots");
+                require(rewards(p, "physical") == 0, "wrong recipe granted output");
+                require(!bool(call(crafting("physical"), "isBusy")), "wrong recipe left altar busy");
+            }
+            case "deposit-correct" -> deposit(p, "physical", 1, Material.NETHER_WART);
+            case "physical-craft" -> {
+                require(count(p, Material.STONE) == 1, "replaced ingredient was not refunded");
+                require(count(p, Material.NETHER_WART) == 0, "replacement was not debited");
+                click(p, center("physical").getBlock(), false);
+                click(p, center("physical").getBlock(), false);
+            }
+            case "physical-result" -> {
+                require(occupied(crafting("physical")) == 0, "crafting inputs remain");
+                int playerReward = count(p, Material.DIAMOND);
+                int droppedReward = worldRewards("physical");
+                require(playerReward + droppedReward == 1, "expected exactly one diamond reward; player=" + playerReward + ", world=" + droppedReward);
+                require(!bool(call(crafting("physical"), "isBusy")), "physical crafting remained busy");
+            }
+            case "physical-replay" -> {
+                click(p, center("physical").getBlock(), false);
+                require(rewards(p, "physical") == 1, "empty/replayed craft changed rewards");
+            }
+            case "copper" -> {
+                Object inst = instance("copper");
+                Map<?, ?> models = (Map<?, ?>) call(singleton("premium.blockdisplay.option.BlockDisplayOption"), "getCustomBlockInstances");
+                Object values = models.get(inst);
+                require(values instanceof Collection<?> && ((Collection<?>) values).size() == 1, "expected one generator model root");
+                Object model = ((Collection<?>) values).iterator().next();
+                Entity entity = (Entity) call(model, "getEntity");
+                require(entity != null && entity.isValid() && hasDisplay(entity), "generator has no live display entity");
+                long roots = entity.getWorld().getNearbyEntities(entity.getLocation(), 1.5, 1.5, 1.5).stream()
+                        .filter(e -> e instanceof Display && e.getVehicle() == null && e.isValid()).count();
+                require(roots == 1, "expected exactly one actual display root, found " + roots);
+            }
+            case "privacy-owner", "privacy-denied" -> {
+                Object inst = instance("private");
+                Object privacy = call(singleton("premium.privacy.option.PrivacyOption"), "getPrivacy", inst);
+                Object event = make(type("event.PlayerInteractStructureEvent"), inst, p);
+                require(bool(call(privacy, "canAccess", event)) == stage.equals("privacy-owner"), "private altar authorization mismatch");
+            }
+            case "virtual-stage" -> {
+                p.getInventory().clear();
+                p.getInventory().setItem(0, new ItemStack(Material.APPLE));
+                p.getInventory().setItem(1, new ItemStack(Material.NETHER_WART));
+                p.getInventory().setHeldItemSlot(0);
+                click(p, slot("virtual", 0), false);
+            }
+            case "virtual-stage-second" -> {
+                require(count(p, Material.APPLE) == 1, "virtual preview consumed apple");
+                p.getInventory().setHeldItemSlot(1);
+                click(p, slot("virtual", 1), false);
+            }
+            case "virtual-isolation" -> {
+                Object session = call(crafting("virtual"), "getVirtualSession", p);
+                for (Object s : slots(session).values()) require(unwrap(call(s, "get")) == null, "another player's virtual slots leaked");
+            }
+            case "virtual-commit" -> {
+                Object c = crafting("virtual");
+                Object session = call(c, "getVirtualSession", p);
+                require(count(p, Material.APPLE) == 1 && count(p, Material.NETHER_WART) == 1, "preview debited inputs");
+                require(slots(session).values().stream().filter(s -> {
+                    try { return unwrap(call(s, "get")) != null; } catch (Exception ex) { throw new RuntimeException(ex); }
+                }).count() == 2, "personal session does not contain two snapshots");
+                require(bool(call(c, "tryCraftVirtual", p, session, "interact")), "virtual commit refused funded recipe");
+                require(count(p, Material.APPLE) == 0 && count(p, Material.NETHER_WART) == 0 && count(p, Material.DIAMOND) == 1,
+                        "virtual commit did not atomically debit and reward");
+                require(!bool(call(c, "tryCraftVirtual", p, session, "interact")), "stale session replay succeeded");
+                require(worldRewards("virtual") == 0, "virtual crafting spawned world reward");
+            }
+            case "auto-commit" -> {
+                Object c = crafting("virtual");
+                p.getInventory().clear();
+                p.getInventory().setItem(0, new ItemStack(Material.APPLE, 2));
+                p.getInventory().setItem(1, new ItemStack(Material.NETHER_WART, 2));
+                Object authorization = call(c, "issueAutoCraftAuthorization", p);
+                require(authorization != null, "auto authorization missing");
+                require(bool(call(c, "tryAutoCraft", p, recipe("e2e_recipe"), authorization)), "funded auto craft failed");
+                require(count(p, Material.APPLE) == 1 && count(p, Material.NETHER_WART) == 1 && count(p, Material.DIAMOND) == 1,
+                        "auto crafting consumed/rewarded wrong amounts");
+                require(!bool(call(c, "tryAutoCraft", p, recipe("e2e_recipe"), authorization)), "auto authorization replay succeeded");
+                require(worldRewards("virtual") == 0, "auto crafting spawned world reward");
+            }
+            case "auto-full" -> {
+                Object c = crafting("virtual");
+                p.getInventory().clear();
+                for (int i = 0; i < p.getInventory().getStorageContents().length; i++)
+                    p.getInventory().setItem(i, new ItemStack(Material.COBBLESTONE, 64));
+                p.getInventory().setItem(0, new ItemStack(Material.APPLE, 64));
+                p.getInventory().setItem(1, new ItemStack(Material.NETHER_WART, 64));
+                Object token = call(c, "issueAutoCraftAuthorization", p);
+                require(token != null, "auto authorization missing");
+                require(!bool(call(c, "tryAutoCraft", p, recipe("e2e_recipe"), token)), "auto craft accepted full inventory");
+                require(count(p, Material.APPLE) == 64 && count(p, Material.NETHER_WART) == 64 && count(p, Material.DIAMOND) == 0,
+                        "failed transaction mutated inventory");
+                p.getInventory().clear();
+            }
+            case "logout-stage" -> {
+                Object c = crafting("virtual");
+                Object session = call(c, "getVirtualSession", p);
+                oldSessions.put(p.getUniqueId(), session);
+                Object s = slots(session).values().iterator().next();
+                call(s, "setItem", new ItemStack(Material.APPLE));
+                call(s, "showTo", p);
+            }
+            case "logout-result" -> {
+                Object old = oldSessions.remove(p.getUniqueId());
+                require(old != null && bool(call(old, "isClosed")), "disconnect did not close the old session");
+                Object fresh = call(crafting("virtual"), "getVirtualSession", p);
+                require(fresh != old, "rejoined player reused stale session");
+                for (Object s : slots(fresh).values()) require(unwrap(call(s, "get")) == null, "stale item preview survived reconnect");
+            }
+            case "restart" -> {
+                require(ids.containsKey("physical"), "test instance IDs not persisted");
+                require(instance("physical") != null, "physical instance lost");
+                require(crafting("physical") != null, "physical crafting runtime not restored");
+                if (premium) {
+                    require(instance("virtual") != null && bool(call(crafting("virtual"), "isVirtual")), "virtual instance lost");
+                    require(instance("copper") != null, "generator instance lost");
+                    require(instance("private") != null, "private instance lost");
+                }
+            }
+            case "region" -> {
+                boolean folia = Boolean.TRUE.equals(call(type("util.SchedulerUtil"), "isFolia"));
+                require(folia == "folia".equals(System.getProperty("structory.e2e.platform")), "scheduler selected wrong platform");
+                if (folia) {
+                    Method method = Bukkit.class.getMethod("isOwnedByCurrentRegion", Location.class);
+                    require(Boolean.TRUE.equals(method.invoke(null, p.getLocation())), "not on player's owning region");
+                }
+                // Access a real block and inventory on the current region.
+                require(p.getLocation().getBlock().getType() != null && p.getInventory().getSize() > 0, "region access failed");
+            }
+            default -> throw new IllegalArgumentException("Unknown test " + stage);
+        }
+    }
+
+    private void setup(Player p) throws Exception {
+        require(ids.isEmpty(), "setup must run on a new world");
+        p.setGameMode(GameMode.SURVIVAL);
+        p.getInventory().clear();
+        Location pos = p.getLocation();
+        int baseX = (pos.getBlockX() >> 4) << 4, baseZ = (pos.getBlockZ() >> 4) << 4;
+        int y = Math.max(pos.getWorld().getMinHeight() + 5, pos.getBlockY() + 1);
+        Location phys = new Location(pos.getWorld(), baseX + 5, y, baseZ + 5);
+        // Same chunk: no cross-region writes from the player's event thread.
+        for (int dx = 2; dx <= 13; dx++) for (int dz = 2; dz <= 13; dz++) {
+            Location floor = new Location(pos.getWorld(), baseX + dx, y - 1, baseZ + dz);
+            floor.getBlock().setType(Material.STONE, false);
+            floor.clone().add(0, 1, 0).getBlock().setType(Material.AIR, false);
+            floor.clone().add(0, 2, 0).getBlock().setType(Material.AIR, false);
+            floor.clone().add(0, 3, 0).getBlock().setType(Material.AIR, false);
+        }
+        create(p, "physical", "e2e_physical", phys, Material.DIAMOND_BLOCK, false);
+        if (premium) {
+            create(p, "virtual", "e2e_virtual", phys.clone().add(5, 0, 5), Material.EMERALD_BLOCK, false);
+            create(p, "private", "e2e_private", phys.clone().add(0, 0, 5), Material.IRON_BLOCK, false);
+            create(p, "copper", "copper_generator", phys.clone().add(5, 0, 0), Material.COPPER_BLOCK, true);
+        }
+        Properties saved = new Properties();
+        ids.forEach((key, id) -> saved.setProperty(key, id.toString()));
+        try (var out = Files.newOutputStream(state)) { saved.store(out, "CI-only instance IDs"); }
+    }
+
+    private void create(Player p, String id, String key, Location loc, Material material, boolean copper) throws Exception {
+        loc.getBlock().setType(material, false);
+        Object template = structure(key);
+        require(template != null, "missing structure " + key);
+        Object layout = call(template, "getLayout");
+        require(!bool(call(call(layout, "check", loc, false), "isValid")), "incomplete layout accepted for " + key);
+        click(p, loc.getBlock(), true);
+        require(find(template, loc) == null, "invalid structure created");
+        if (copper) loc.clone().add(0, 1, 0).getBlock().setType(Material.COBBLED_DEEPSLATE_SLAB, false);
+        else {
+            loc.clone().add(-1, 0, 0).getBlock().setType(Material.STONE, false);
+            loc.clone().add(1, 0, 0).getBlock().setType(Material.STONE, false);
+        }
+        require(bool(call(call(layout, "check", loc, false), "isValid")), "valid layout rejected for " + key);
+        click(p, loc.getBlock(), true);
+        Object inst = find(template, loc);
+        require(inst != null, "actual interact event did not create " + key);
+        ids.put(id, (UUID) call(call(inst, "getData"), "getUUID"));
+    }
+
+    private Object find(Object template, Location loc) throws Exception {
+        Predicate<Object> filter = x -> {
+            try {
+                Object d = call(x, "getData");
+                return call(d, "getStructure") == template
+                        && ((Location) call(d, "getCenter")).distance(loc) < 1;
+            } catch (Exception ex) { throw new RuntimeException(ex); }
+        };
+        Collection<?> all = (Collection<?>) call(singleton("manager.StructureInstanceManager"), "getFiltered", filter);
+        return all.stream().findFirst().orElse(null);
+    }
+
+    private void go(Player p, String stage, String key) throws Exception {
+        Location target;
+        if (key.equals("far")) target = p.getLocation().clone().add(512, 0, 512);
+        else target = center(key).clone().add(0.5, 1.0, 2.5);
+        if (bool(call(type("util.SchedulerUtil"), "isFolia"))) {
+            @SuppressWarnings("unchecked")
+            CompletableFuture<Boolean> teleported = (CompletableFuture<Boolean>) call(p, "teleportAsync", target);
+            teleported.whenComplete((ok, error) -> {
+                try {
+                    call(type("util.SchedulerUtil"), "entity", p, (Runnable) () -> {
+                        if (error != null || !Boolean.TRUE.equals(ok)) fail(p, stage, new IllegalStateException("teleport failed", error));
+                        else reply(p, stage, true, "");
+                    });
+                } catch (Exception ex) { fail(p, stage, ex); }
+            });
+        } else {
+            require(p.teleport(target), "teleport rejected");
+            reply(p, stage, true, "");
+        }
+    }
+
+    private void deposit(Player p, String altar, int index, Material material) throws Exception {
+        p.getInventory().setItemInMainHand(new ItemStack(material));
+        click(p, slot(altar, index), false);
+    }
+
+    private Block slot(String altar, int index) throws Exception {
+        Object s = unwrap(call(crafting(altar), "getRecipeSlot", index));
+        require(s != null, "recipe slot " + index + " missing");
+        return ((Location) call(s, "getSlotLocation")).getBlock();
+    }
+
+    private void click(Player p, Block block, boolean sneaking) {
+        p.setSneaking(sneaking);
+        try {
+            ItemStack hand = p.getInventory().getItemInMainHand();
+            PlayerInteractEvent event = new PlayerInteractEvent(p, Action.RIGHT_CLICK_BLOCK,
+                    hand.getType().isAir() ? null : hand, block, BlockFace.UP, EquipmentSlot.HAND);
+            event.setUseInteractedBlock(Event.Result.DEFAULT);
+            event.setUseItemInHand(Event.Result.DEFAULT);
+            Bukkit.getPluginManager().callEvent(event);
+        } finally { p.setSneaking(false); }
+    }
+
+    private Object structure(String name) throws Exception { return call(singleton("manager.StructureManager"), "getStructureByName", name); }
+    private Object recipe(String name) throws Exception { return unwrap(call(singleton("manager.RecipeManager"), "getRecipe", name)); }
+    private Object instance(String key) throws Exception {
+        UUID id = ids.get(key);
+        require(id != null, "missing fixture ID " + key);
+        Object value = unwrap(call(singleton("manager.StructureInstanceManager"), "get", id));
+        require(value != null, "instance not registered: " + key);
+        return value;
+    }
+    private Location center(String key) throws Exception { return (Location) call(call(instance(key), "getData"), "getCenter"); }
+    private Object crafting(String key) throws Exception {
+        Object c = unwrap(call(singleton("crafting.option.CraftingOption"), "getCrafting", instance(key)));
+        require(c != null, "crafting state missing for " + key);
+        return c;
+    }
+    private int occupied(Object c) throws Exception {
+        Object v = call(c, "getNonEmptyRecipeSlots");
+        return v instanceof Number ? ((Number) v).intValue() : ((Collection<?>) v).size();
+    }
+    private Map<?, ?> slots(Object session) throws Exception { return (Map<?, ?>) call(session, "getRecipeSlots"); }
+    private int count(Player p, Material m) {
+        int n = 0;
+        for (ItemStack item : p.getInventory().getStorageContents()) if (item != null && item.getType() == m) n += item.getAmount();
+        return n;
+    }
+    private int worldRewards(String key) throws Exception {
+        int n = 0;
+        Location c = center(key);
+        for (Entity e : c.getWorld().getNearbyEntities(c.clone().add(0.5, 1, 0.5), 2, 2, 2)) {
+            if (e instanceof Item item && item.getItemStack().getType() == Material.DIAMOND) n += item.getItemStack().getAmount();
+        }
+        return n;
+    }
+    private int rewards(Player p, String key) throws Exception { return count(p, Material.DIAMOND) + worldRewards(key); }
+    private boolean hasDisplay(Entity e) {
+        if (e instanceof Display) return true;
+        for (Entity child : e.getPassengers()) if (hasDisplay(child)) return true;
+        return false;
+    }
+    private Class<?> type(String name) throws Exception { return Class.forName(ROOT + name, true, structory.getClass().getClassLoader()); }
+    private Object singleton(String name) throws Exception { return call(type(name), "getInstance"); }
+    private static Object unwrap(Object value) { return value instanceof Optional<?> o ? o.orElse(null) : value; }
+    private static boolean bool(Object value) { return Boolean.TRUE.equals(value); }
+    private static void require(boolean condition, String reason) { if (!condition) throw new AssertionError(reason); }
+
+    private static Object call(Object target, String name, Object... args) throws Exception {
+        Class<?> clazz = target instanceof Class<?> c ? c : target.getClass();
+        boolean staticCall = target instanceof Class<?>;
+        for (Method m : clazz.getMethods()) {
+            if (m.getName().equals(name) && Modifier.isStatic(m.getModifiers()) == staticCall && matches(m.getParameterTypes(), args)) {
+                m.setAccessible(true);
+                return m.invoke(staticCall ? null : target, args);
+            }
+        }
+        throw new NoSuchMethodException(clazz.getName() + "." + name);
+    }
+    private static Object make(Class<?> clazz, Object... args) throws Exception {
+        for (Constructor<?> c : clazz.getConstructors()) if (matches(c.getParameterTypes(), args)) return c.newInstance(args);
+        throw new NoSuchMethodException(clazz.getName() + " constructor");
+    }
+    private static boolean matches(Class<?>[] parameters, Object[] args) {
+        if (parameters.length != args.length) return false;
+        for (int i = 0; i < args.length; i++) {
+            Class<?> p = parameters[i];
+            if (p == boolean.class) p = Boolean.class;
+            else if (p == int.class) p = Integer.class;
+            else if (p == long.class) p = Long.class;
+            if (args[i] == null ? parameters[i].isPrimitive() : !p.isInstance(args[i])) return false;
+        }
+        return true;
+    }
+    private void reply(Player p, String stage, boolean ok, String detail) {
+        String result = "STRUCTORY_E2E " + (ok ? "PASS " : "FAIL ") + stage + (detail.isEmpty() ? "" : " " + detail);
+        getLogger().info(result);
+        p.sendMessage(result);
+    }
+    private void fail(Player p, String stage, Throwable error) {
+        getLogger().log(java.util.logging.Level.SEVERE, "Failure in " + stage, error);
+        reply(p, stage, false, error.toString());
+    }
+}

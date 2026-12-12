@@ -9,6 +9,7 @@ import me.mrbast.structory.crafting.Crafting;
 import me.mrbast.structory.structure.orientation.LevelOrientation;
 import me.mrbast.structory.structure.orientation.Orientation;
 import org.bukkit.block.Block;
+import me.mrbast.structory.util.SchedulerUtil;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.util.Vector;
 
@@ -42,14 +43,14 @@ public class RecipeSlotLayout {
         crafting.registerAll(map.values());
 
         crafting.
-            forEach((recipeslot)->{
+            forEach(recipeslot -> SchedulerUtil.region(recipeslot.getSlotLocation(), () -> {
                 Block block = recipeslot.getSlotLocation().getBlock();
 
                 //USE CUSTOMBLOCKDATA
                 CustomBlockData blockData = new CustomBlockData(block, PLUGIN);
                 blockData.set(StructureSpacedKey.RECIPE_SLOT.getNamespacedKey(), PersistentDataType.STRING, instance.getData().getUUID().toString());
                 blockData.set(StructureSpacedKey.RECIPE_SLOT_ID.getNamespacedKey(), PersistentDataType.INTEGER, recipeslot.getOrdinal());
-            });
+            }));
 
         /*
         getVectors().forEach(x->{

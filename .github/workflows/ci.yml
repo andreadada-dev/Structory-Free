@@ -99,18 +99,22 @@ jobs:
             mvn -B clean verify 2>&1 | tee "maven-${{ matrix.java }}.log"
           fi
 
-      - name: Upload test-server JAR
+      - name: Upload test-server JAR (optional diagnostics)
         if: success() && matrix.java == 21
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: structory-free-test-server
           path: structory-free/target/Structory-Free-*.jar
           if-no-files-found: error
+          retention-days: 1
 
-      - name: Upload Maven log
+      - name: Upload Maven log (optional diagnostics)
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: free-maven-${{ matrix.java }}
           path: maven-${{ matrix.java }}.log
           if-no-files-found: ignore
+          retention-days: 1

@@ -1,0 +1,122 @@
+name: Minecraft E2E (Free)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      full_matrix:
+        description: Test all six Minecraft version lines (three platforms each)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: minecraft-e2e-free-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  matrix:
+    runs-on: ubuntu-latest
+    outputs:
+      targets: ${{ steps.targets.outputs.matrix }}
+    steps:
+      - id: targets
+        env:
+          FULL: ${{ inputs.full_matrix || contains(github.event.pull_request.labels.*.name, 'full-e2e') }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          versions = [("26.3", 25)]
+          if os.environ.get("FULL", "").lower() == "true":
+              versions = [("1.19.4", 17), ("1.20.6", 21), ("1.21.11", 21), ("26.1.2", 25), ("26.2", 25), ("26.3", 25)]
+          targets = [{"platform": p, "version": v, "java": j} for v, j in versions for p in ["paper", "folia", "spigot"]]
+          if len(versions) == 1:
+              targets.append({"platform": "paper", "version": "1.19.4", "java": 17})
+          print("matrix=" + json.dumps({"include": targets}))
+          PY
+
+  real-server:
+    needs: matrix
+    name: Free / ${{ matrix.platform }} / ${{ matrix.version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix: ${{ fromJSON(needs.matrix.outputs.targets) }}
+    env:
+      DADACONFIG_REF: 126fc9625f48d00e25ad5f0b1e9e7b6000573447
+      DADAPLATFORM_REF: a70fad0760aeb68e22b45d2e6fa30f291c9d2066
+      DADAGUI_REF: 1b1944ec05240cdd4db3212695944636428ac3a2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: andreadada/DadaConfig
+          ref: ${{ env.DADACONFIG_REF }}
+          path: deps/DadaConfig
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: andreadada/DadaPlatform
+          ref: ${{ env.DADAPLATFORM_REF }}
+          path: deps/DadaPlatform
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: andreadada/DadaGUIRework
+          ref: ${{ env.DADAGUI_REF }}
+          path: deps/DadaGUIRework
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - name: Build Structory with exact dependencies
+        run: |
+          set -euo pipefail
+          sed -i 's#<artifactId>spigot</artifactId>#<artifactId>spigot-api</artifactId>#' deps/DadaConfig/pom.xml
+          mvn -B -f deps/DadaConfig/pom.xml install
+          mvn -B -f deps/DadaPlatform/pom.xml install
+          mvn -B -f deps/DadaGUIRework/pom.xml -DskipTests install
+          mvn -B -DskipTests package
+          mvn -B -f integration/minecraft/pom.xml package
+      - name: Select exactly one shaded plugin
+        run: |
+          python3 - <<'PY'
+          import pathlib, os
+          jars = list(pathlib.Path("structory-free/target").glob("Structory-Free-*.jar"))
+          assert len(jars) == 1, jars
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write("STRUCTORY_JAR=" + str(jars[0].resolve()) + "\n")
+          PY
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare isolated native-protocol clients
+        run: |
+          python3 -m py_compile integration/minecraft/run.py
+          node --check integration/minecraft/bots.cjs
+          npm --prefix integration/minecraft install --ignore-scripts --no-audit --no-fund
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - name: Cache server JARs (not release artifacts)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/structory-e2e/*.jar
+          key: structory-e2e-server-v1-${{ runner.os }}-${{ matrix.platform }}-${{ matrix.version }}
+      - name: Run actual Minecraft server, two clients, and restart
+        run: |
+          python3 integration/minecraft/run.py \
+            --platform "${{ matrix.platform }}" --version "${{ matrix.version }}" \
+            --edition free --plugin "$STRUCTORY_JAR" \
+            --harness integration/minecraft/target/Structory-E2E.jar

@@ -1,0 +1,9 @@
+name: StructoryE2E
+main: me.mrbast.structory.testing.MinecraftHarness
+version: '1.0.0'
+api-version: '1.19'
+folia-supported: true
+depend: [Structory]
+commands:
+  e2e:
+    description: Isolated CI test driver (never ship to production)
