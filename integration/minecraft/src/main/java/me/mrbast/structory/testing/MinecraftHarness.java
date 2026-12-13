@@ -512,7 +512,96 @@ public final class MinecraftHarness extends JavaPlugin {
                 // Access a real block and inventory on the current region.
                 require(p.getLocation().getBlock().getType() != null && p.getInventory().getSize() > 0, "region access failed");
             }
-            default -> throw new IllegalArgumentException("Unknown test " + stage);
+            default -> {
+                if (stage.startsWith("crash-")) crashAt(p,stage.substring(6));
+                else if (stage.startsWith("recover-")) verifyCrash(p,stage.substring(8));
+                else throw new IllegalArgumentException("Unknown test " + stage);
+            }
+        }
+    }
+
+    private void crashAt(Player p, String checkpointName) throws Exception {
+        require(premium, "crash boundary is Premium only");
+        require(java.util.Set.of("craft-intent","craft-saved","resource-intent","resource-saved",
+                "storage-intent","storage-saved").contains(checkpointName), "unknown crash checkpoint");
+        Properties expected = new Properties();
+        expected.setProperty("checkpoint", checkpointName);
+        p.getInventory().clear();
+        if (checkpointName.startsWith("craft-")) {
+            p.getInventory().setItem(0,new ItemStack(Material.APPLE));
+            p.getInventory().setItem(1,new ItemStack(Material.NETHER_WART));
+        } else {
+            Object inst = instance("copper");
+            Object resources = singleton("premium.resource.ResourceOption");
+            Object storage = unwrap(call(singleton("manager.StorageManager"), "getStorage", inst, "output"));
+            long fuel = ((Number)call(resources,"balance",inst,"fuel")).longValue();
+            if (checkpointName.startsWith("resource-")) {
+                require(((Number)call(storage,"getTotalAmount")).intValue()==30,"resource test needs full storage");
+                require(fuel+1600<=((Number)call(resources,"capacity",inst,"fuel")).longValue(),"resource capacity too low");
+                p.getInventory().setItemInMainHand(new ItemStack(Material.COAL));
+                expected.setProperty("fuel",Long.toString(fuel));
+            } else {
+                require(((Number)call(storage,"getTotalAmount")).intValue()==30,"storage must be funded");
+                // Stop production so storage-saved recovery can assert the exact
+                // source snapshot even after the player reconnects.
+                require(bool(call(resources,"compareAndSet",inst,"fuel",fuel,0L)),"could not pause test generator");
+                call(singleton("persistence.StructureInstancePersistence"),"saveCritical",inst);
+            }
+        }
+        try(var out=Files.newOutputStream(getDataFolder().toPath().resolve("crash-expected.properties"))){
+            expected.store(out,"isolated crash checkpoint fixture");
+        }
+        p.saveData();
+        var checkpoint=type("persistence.transaction.CraftingTransactionService").getDeclaredField("checkpointObserver");
+        checkpoint.setAccessible(true);
+        checkpoint.set(null,(java.util.function.Consumer<String>)name->{
+            if(checkpointName.equals(name)){
+                System.out.println("STRUCTORY_E2E CRASH "+name);
+                System.out.flush();
+                Runtime.getRuntime().halt(75);
+            }
+        });
+        if(checkpointName.startsWith("craft-")){
+            Object c=crafting("virtual");
+            Object token=call(c,"issueAutoCraftAuthorization",p);
+            require(token!=null,"missing auto authorization before crash");
+            call(c,"tryAutoCraft",p,recipe("e2e_recipe"),token);
+        } else click(p,center("copper").getBlock(),false);
+        throw new AssertionError("Transaction never reached checkpoint "+checkpointName);
+    }
+
+    private void verifyCrash(Player p,String checkpointName) throws Exception {
+        Properties expected=new Properties();
+        try(var in=Files.newInputStream(getDataFolder().toPath().resolve("crash-expected.properties"))){expected.load(in);}
+        require(checkpointName.equals(expected.getProperty("checkpoint")),"wrong recovery fixture");
+        boolean committed=checkpointName.endsWith("-saved");
+        Path journalDir=structory.getDataFolder().toPath().resolve("inventory-transactions");
+        require(!Files.exists(journalDir.resolve(p.getUniqueId()+".pending")),"consistent journal not resolved");
+        require(Files.isRegularFile(journalDir.resolve(p.getUniqueId()+(committed?".observed-after.last":".observed-before.last"))),
+                "matching before/after record not classified");
+        if(checkpointName.startsWith("craft-")){
+            require(count(p,Material.APPLE)==(committed?0:1)&&count(p,Material.NETHER_WART)==(committed?0:1)
+                    &&count(p,Material.DIAMOND)==(committed?1:0),"craft recovery changed inventory or replayed reward");
+        } else {
+            Object inst=instance("copper");
+            Object resources=singleton("premium.resource.ResourceOption");
+            Object storage=unwrap(call(singleton("manager.StorageManager"),"getStorage",inst,"output"));
+            require(!bool(call(type("persistence.transaction.CraftingTransactionService"),"storageBlocked",ids.get("copper"))),
+                    "consistent source left locked");
+            if(checkpointName.startsWith("resource-")){
+                require(count(p,Material.COAL)==(committed?0:1),"resource recovery consumed/refunded fuel incorrectly");
+                require(((Number)call(resources,"balance",inst,"fuel")).longValue()==Long.parseLong(expected.getProperty("fuel"))+(committed?1600:0),
+                        "resource recovery changed balance");
+            } else {
+                require(count(p,Material.COPPER_INGOT)==(committed?30:0),"storage recovery replayed or lost reward");
+                require(((Number)call(storage,"getTotalAmount")).intValue()==(committed?0:30),"storage recovery source mismatch");
+                if(committed){
+                    // Restore fixture for the existing ambiguous source-debited crash.
+                    require(((Number)call(storage,"offer",new ItemStack(Material.COPPER_INGOT,30))).intValue()==30,"fixture refill failed");
+                    require(bool(call(resources,"compareAndSet",inst,"fuel",0L,6400L)),"fixture fuel refill failed");
+                    call(singleton("persistence.StructureInstancePersistence"),"saveCritical",inst);
+                }
+            }
         }
     }
 

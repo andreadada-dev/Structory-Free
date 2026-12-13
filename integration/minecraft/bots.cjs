@@ -101,6 +101,21 @@ async function main() {
   let alice = await connect('E2EAlice');
   const bob = await connect('E2EBob');
   await stage(alice, 'boot');
+  if (phase.startsWith('crash-') || phase.startsWith('recover-')) {
+    const checkpoint = phase.slice(phase.indexOf('-')+1);
+    await stage(alice, checkpoint.startsWith('craft-') ? 'go-virtual' : 'go-copper');
+    if (phase.startsWith('recover-')) {
+      await stage(alice,phase);
+      return;
+    }
+    await new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>reject(new Error('Expected forced exit at '+checkpoint)),45000);
+      const ended=()=>{clearTimeout(timer);resolve();};
+      alice.once('end',ended);alice.once('error',ended);
+      alice.chat('/e2e '+phase);
+    });
+    return;
+  }
   if (phase === 'crash') {
     await stage(alice, 'go-copper');
     await new Promise((resolve, reject) => {

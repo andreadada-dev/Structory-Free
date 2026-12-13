@@ -252,7 +252,7 @@ def run_server(args, root, jar, port, phase):
             if before is not None and model.read_bytes() != before:
                 raise RuntimeError("User-customized generator JSON was overwritten during reload")
         finally:
-            if phase == "crash":
+            if phase == "crash" or phase.startswith("crash-"):
                 if process.poll() is None:
                     try:
                         process.wait(timeout=15)
@@ -263,8 +263,10 @@ def run_server(args, root, jar, port, phase):
             else:
                 stop(process)
     contents = log.read_text(errors="replace")
-    if phase == "crash" and "STRUCTORY_E2E CRASH storage-debited" not in contents:
-        raise RuntimeError("Forced exit did not occur at the real storage debit checkpoint")
+    if phase == "crash" or phase.startswith("crash-"):
+        checkpoint = "storage-debited" if phase == "crash" else phase[len("crash-"):]
+        if f"STRUCTORY_E2E CRASH {checkpoint}" not in contents:
+            raise RuntimeError(f"Forced exit did not occur at checkpoint {checkpoint}")
     # These conditions invalidate a nominal PASS (including asynchronous errors
     # which the client might not see). Do not fail on unrelated vanilla warnings.
     fatal = re.compile(r"STRUCTORY_E2E FAIL|Error occurred while (?:enabling|disabling) Structory"
@@ -314,6 +316,9 @@ def main():
         fingerprint = run_server(args, root, jar, port, "initial")
         run_server(args, root, jar, port, "restart")
         if args.edition == "premium":
+            for checkpoint in ("craft-intent", "craft-saved", "resource-intent", "resource-saved", "storage-intent", "storage-saved"):
+                run_server(args, root, jar, port, "crash-" + checkpoint)
+                run_server(args, root, jar, port, "recover-" + checkpoint)
             run_server(args, root, jar, port, "crash")
             run_server(args, root, jar, port, "recovery")
         if fingerprint:
