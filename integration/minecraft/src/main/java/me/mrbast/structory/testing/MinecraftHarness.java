@@ -56,6 +56,13 @@ public final class MinecraftHarness extends JavaPlugin {
     private long licenseFuel;
     private int licenseOutput;
     private String licenseState;
+    private int licenseRecipeCount;
+
+    private long outlineListenerCount() {
+        return org.bukkit.event.HandlerList.getRegisteredListeners(structory).stream()
+                .filter(handler -> handler.getListener().getClass().getName().equals(ROOT + "premium.decoration.particle.OutlineRuntime"))
+                .count();
+    }
 
     @Override public void onEnable() {
         if (!Boolean.getBoolean("structory.e2e")) {
@@ -380,6 +387,17 @@ public final class MinecraftHarness extends JavaPlugin {
                 licenseState=String.valueOf(call(singleton("premium.state.StructureStateOption"),"getCurrentState",inst));
                 require(licenseFuel>100&&licenseOutput<30,"test requires fuel and available storage");
                 require(((Number)call(type("util.RegionTickEngine"),"jobs")).intValue()==0,"premium repeating region jobs were not suspended");
+                Object listeners=singleton("license.LicensedListeners");
+                require(((Number)call(listeners,"active")).longValue()==0,"optional Bukkit listeners remained active");
+                require(outlineListenerCount()==0,"outline handlers remained in Bukkit HandlerList");
+                Object recipes=singleton("manager.RecipeManager");
+                Collection<?> catalogue=(Collection<?>)call(recipes,"getRecipesSnapshot");
+                Collection<?> active=(Collection<?>)call(recipes,"getAvailableRecipesSnapshot");
+                licenseRecipeCount=catalogue.size();
+                int expectedBasic=0;
+                for(Object recipe:catalogue)if(!bool(call(recipe,"requiresPremium")))expectedBasic++;
+                require(active.size()==expectedBasic,"operational recipe view did not exclude suspended recipes");
+                for(Object recipe:active)require(!bool(call(recipe,"requiresPremium")),"premium recipe exposed while suspended");
                 p.getInventory().clear();
                 p.getInventory().setItemInMainHand(new ItemStack(Material.COAL,1));
                 click(p,center("copper").getBlock(),false);
@@ -395,6 +413,7 @@ public final class MinecraftHarness extends JavaPlugin {
                 require(((Number)call(storage,"getTotalAmount")).intValue()==licenseOutput,"paused generator changed output");
                 require(licenseState.equals(String.valueOf(call(singleton("premium.state.StructureStateOption"),"getCurrentState",inst))),"paused state changed");
                 require(center("copper").getBlock().getType()==Material.BARRIER,"paused structure changed its blocks");
+                require(outlineListenerCount()==0,"outline listener reappeared during suspension");
             }
             case "license-resumed" -> {
                 Object inst=instance("copper"),storage=unwrap(call(singleton("manager.StorageManager"),"getStorage",inst,"output"));
@@ -402,7 +421,12 @@ public final class MinecraftHarness extends JavaPlugin {
                 int produced=((Number)call(storage,"getTotalAmount")).intValue()-licenseOutput;
                 long spent=licenseFuel-((Number)call(singleton("premium.resource.ResourceOption"),"balance",inst,"fuel")).longValue();
                 require(produced>0&&produced<=2&&spent==100L*produced,"resume did not preserve generation conservation, or caught up missed cycles");
-                getLogger().info("STRUCTORY LICENSE PASS: 20/21 real native clients, suspended tasks, unchanged fuel/storage/state, automatic resume");
+                require(((Number)call(singleton("license.LicensedListeners"),"active")).longValue()==1,"optional outline listener did not resume");
+                require(outlineListenerCount()>0,"Bukkit outline handlers were not reattached");
+                Object recipes=singleton("manager.RecipeManager");
+                require(((Collection<?>)call(recipes,"getRecipesSnapshot")).size()==licenseRecipeCount,"recipe catalogue was lost");
+                require(((Collection<?>)call(recipes,"getAvailableRecipesSnapshot")).size()==licenseRecipeCount,"full operational recipe view did not resume");
+                getLogger().info("STRUCTORY LICENSE PASS: 20/21 real native clients, suspended tasks and Bukkit listeners, intact recipe catalogue/fuel/storage/state, automatic resume");
             }
             case "fuel-empty" -> {
                 Object inst = instance("copper");
