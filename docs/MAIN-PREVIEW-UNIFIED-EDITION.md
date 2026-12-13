@@ -6,7 +6,7 @@
 - Integrate the current development branch only after CI passes, compatibility regressions are reviewed, and experimental defaults are audited. Do not merge unrelated Free/Premium code or publish a release as part of this preparation.
 - Each new experiment has one explicit entry in PreviewCatalog, an opt-in configuration, ownership of its state, and a negative test for disabled behavior. After promotion, remove the experimental marker but retain the release note.
 - /structory preview is a read-only DadaGUI catalogue (console text fallback). OP permission: structory.cmd.preview. It never writes configuration or activates crafting. Distinct from /structory admin preview (physical layout visualization).
-- Free lists its 26.3 features, improvements, compatibility changes and fixes, with no experimental entries. Premium lists its additional changes. Do not advertise unimplemented functionality. Full JDK17/21/25 checks remain required.
+- Free shows concise player-facing 26.3 highlights on a single page, with no experimental entries. Internal build/test details stay in technical documentation. Premium lists its additional changes. Do not advertise unimplemented functionality. Full JDK17/21/25 checks remain required.
 
 ## Regression policy for physical crafting
 

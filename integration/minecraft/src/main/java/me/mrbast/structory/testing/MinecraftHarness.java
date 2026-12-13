@@ -193,14 +193,20 @@ public final class MinecraftHarness extends JavaPlugin {
             }
             case "preview-next" -> {
                 org.bukkit.inventory.Inventory top = (org.bukkit.inventory.Inventory) call(p.getOpenInventory(), "getTopInventory");
-                require(top.getSize() == 45 && top.getItem(41).getType() == Material.ARROW, "missing next page");
+                var notes=(Collection<?>)call(type("preview.PreviewCatalog"),"upcoming");
+                require(top.getSize() == 45, "preview not open");
+                for(Object note:notes)
+                    require(!"distributed-sync".equals(call(note,"id")), "removed replication leaked into preview");
+                boolean multiple=notes.size()>21;
+                require((top.getItem(41).getType()==Material.ARROW)==multiple,"incorrect next page indicator");
                 previewItems.put(p.getUniqueId(),top.getItem(10).clone());
                 guiClick(p,41,false);
             }
             case "preview-next-check" -> {
                 org.bukkit.inventory.Inventory top = (org.bukkit.inventory.Inventory) call(p.getOpenInventory(), "getTopInventory");
-                require(!previewItems.get(p.getUniqueId()).equals(top.getItem(10)), "next page did not change entries");
-                require(top.getItem(39).getType() == Material.ARROW, "missing previous page");
+                boolean multiple=((Collection<?>)call(type("preview.PreviewCatalog"),"upcoming")).size()>21;
+                require(previewItems.get(p.getUniqueId()).equals(top.getItem(10))!=multiple,"incorrect next page contents");
+                require((top.getItem(39).getType()==Material.ARROW)==multiple,"incorrect previous page indicator");
                 guiClick(p,39,false);
             }
             case "preview-prev-check" -> {

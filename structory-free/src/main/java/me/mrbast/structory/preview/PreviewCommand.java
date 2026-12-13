@@ -66,7 +66,7 @@ public final class PreviewCommand implements CommandExecutor {
         if (gui != null) return gui;
         ingredients = new BukkitIngredients(manager.versionAdapter());
         gui = DadaGui.<Player, ItemStack>pagedEntries('x')
-                .title(ChatColor.DARK_GRAY + "Structory " + ChatColor.GRAY + " | " + ChatColor.YELLOW + "What\'s new " + PreviewCatalog.VERSION)
+                .title(ChatColor.DARK_GRAY + "Structory " + PreviewCatalog.VERSION)
                 .layout(
                         "# # # # I # # # #",
                         "# x x x x x x x #",
@@ -75,26 +75,24 @@ public final class PreviewCommand implements CommandExecutor {
                         "# # # < P > # # C")
                 .ingredient('#', ingredients.filler(MaterialKey.BLACK_STAINED_GLASS_PANE))
                 .ingredient('I', ingredients.display(MaterialKey.BOOK,
-                        ChatColor.YELLOW + "Structory " + PreviewCatalog.VERSION + " - " + PreviewCatalog.EDITION,
-                        ChatColor.GRAY.toString() + PreviewCatalog.upcoming().size() + " release notes",
-                        ChatColor.GREEN + "New" + ChatColor.GRAY + " / " + ChatColor.AQUA + "Improvements",
-                        ChatColor.GOLD + "Bug fixes" + ChatColor.GRAY + " / " + ChatColor.LIGHT_PURPLE + "Compatibility",
-                        ChatColor.GRAY + "Hover to read. Nothing is activated here."))
+                        ChatColor.GOLD + "What's new",
+                        ChatColor.GRAY + PreviewCatalog.VERSION + " / " + PreviewCatalog.EDITION,
+                        ChatColor.GRAY + "Hover over an item to read more."))
                 .ingredient('<', ingredients.dynamicSlot(context -> {
                     boolean enabled = context.session().getAttribute(PageAttributes.HAS_PREVIOUS, Boolean.class).orElse(false);
                     return GuiSlot.<Player, ItemStack>builder(ingredients.stack(
                             enabled ? MaterialKey.ARROW : MaterialKey.GRAY_STAINED_GLASS_PANE,
-                            1, ChatColor.YELLOW + "Previous page")).button().build();
+                            1, enabled ? ChatColor.YELLOW + "Previous page" : " ")).button().build();
                 }))
                 .ingredient('>', ingredients.dynamicSlot(context -> {
                     boolean enabled = context.session().getAttribute(PageAttributes.HAS_NEXT, Boolean.class).orElse(false);
                     return GuiSlot.<Player, ItemStack>builder(ingredients.stack(
                             enabled ? MaterialKey.ARROW : MaterialKey.GRAY_STAINED_GLASS_PANE,
-                            1, ChatColor.YELLOW + "Next page")).button().build();
+                            1, enabled ? ChatColor.YELLOW + "Next page" : " ")).button().build();
                 }))
-                .ingredient('P', ingredients.display(MaterialKey.PAPER, ChatColor.GRAY + "Use arrows to browse pages"))
+                .ingredient('P', ingredients.display(MaterialKey.PAPER, ChatColor.GRAY + PreviewCatalog.EDITION + " " + PreviewCatalog.VERSION))
                 .ingredient('C', ingredients.clickable(MaterialKey.BARRIER,
-                        ChatColor.RED + "Close", click -> click.close(), ChatColor.GRAY + "Close preview."))
+                        ChatColor.RED + "Close", click -> click.close()))
                 .emptyIngredient(ingredients.display(MaterialKey.GRAY_STAINED_GLASS_PANE, " "))
                 .scope(GuiScope.PER_PLAYER)
                 .pageMode(PageMode.PER_PLAYER)
@@ -117,22 +115,20 @@ public final class PreviewCommand implements CommandExecutor {
             case IMPROVED -> ChatColor.AQUA;
             case FIXED -> ChatColor.GOLD;
             case COMPATIBILITY -> ChatColor.LIGHT_PURPLE;
-            case REMOVED -> ChatColor.RED;
         };
         MaterialKey icon = switch (feature.category()) {
-            case NEW, COMPATIBILITY -> MaterialKey.BOOK;
-            case IMPROVED -> MaterialKey.ARROW;
+            case NEW -> MaterialKey.EMERALD;
+            case IMPROVED -> MaterialKey.GOLD_INGOT;
             case FIXED -> MaterialKey.PAPER;
-            case REMOVED -> MaterialKey.BARRIER;
+            case COMPATIBILITY -> MaterialKey.BOOK;
         };
         List<String> lore = new ArrayList<>();
-        lore.add(color + feature.category().label());
-        lore.add("");
+        lore.add(ChatColor.DARK_GRAY + feature.category().label());
         appendWrapped(lore, feature.description(), ChatColor.GRAY);
-        if (feature.experimental()) lore.add(ChatColor.GOLD + "Experimental / opt-in");
+        if (feature.experimental()) lore.add(ChatColor.GOLD + "Experimental - enable in config");
         if (!feature.optIn().isBlank()) {
             lore.add("");
-            lore.add(ChatColor.YELLOW + "Configuration:");
+            lore.add(ChatColor.DARK_GRAY + "Config");
             appendWrapped(lore, feature.optIn(), ChatColor.GRAY);
         }
         return (context, slot) -> GuiSlot.<Player, ItemStack>builder(
