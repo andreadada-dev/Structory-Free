@@ -33,6 +33,7 @@ public final class SchedulerDiagnosticsCommand implements CommandExecutor {
         sender.sendMessage("§7Async submitted/completed/failed: §f" + snapshot.getSubmittedAsyncTasks()
                 + "§8/§f" + snapshot.getCompletedAsyncTasks()
                 + "§8/§f" + snapshot.getFailedAsyncTasks());
+        sender.sendMessage("§7Spatial index instances/chunks: §f"+me.mrbast.structory.manager.StructureInstanceManager.getInstance().indexedInstances()+"/"+me.mrbast.structory.manager.StructureInstanceManager.getInstance().indexedChunks());
         return true;
     }
 }

@@ -45,8 +45,7 @@ public class AltarInteractionListener implements Listener {
 
         final Location clickedBlockLocation = Objects.requireNonNull(event.getClickedBlock()).getLocation();
 
-        Collection<StructureInstance> val = StructureInstanceManager.getInstance().getFiltered(x -> x.getData().getMainBlockLocation().equals(clickedBlockLocation));
-        Optional<StructureInstance> instance = val.stream().findAny();
+        Optional<StructureInstance> instance = StructureInstanceManager.getInstance().atMainBlock(clickedBlockLocation);
 
 
         if(instance.isPresent()){
@@ -77,8 +76,7 @@ public class AltarInteractionListener implements Listener {
             return;
         }
 
-        for(Structure structure : StructureManager.getInstance().getStructuresFiltered(x->
-                MaterialUtil.areSame(x.getData().getCheckBlock(), clickedBlockLocation.getBlock().getType())))
+        for(Structure structure : StructureManager.getInstance().byActivation(clickedBlockLocation.getBlock().getType()))
         {
 
             StructureValidator structureValidator = new StructureValidator(structure, clickedBlockLocation);

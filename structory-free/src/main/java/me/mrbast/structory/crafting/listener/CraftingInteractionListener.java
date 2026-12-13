@@ -141,7 +141,7 @@ public class CraftingInteractionListener implements Listener {
     @EventHandler
     public void onItemDrop(PlayerDropItemEvent event){
 
-        Collection<StructureInstance> instances = StructureInstanceManager.getInstance().getFiltered(struct->struct.getData().getCenter().getWorld().equals(event.getItemDrop().getLocation().getWorld()) && struct.getData().getCenter().clone().add(0.5, 0, 0.5).distance(event.getItemDrop().getLocation()) <= 2 );
+        Collection<StructureInstance> instances = StructureInstanceManager.getInstance().nearby(event.getItemDrop().getLocation(),3).stream().filter(struct->struct.getData().getCenter().getWorld().equals(event.getItemDrop().getLocation().getWorld()) && struct.getData().getCenter().clone().add(0.5, 0, 0.5).distanceSquared(event.getItemDrop().getLocation()) <= 4 ).toList();
         if(instances.isEmpty()) return;
 
 

@@ -51,7 +51,7 @@ public class Structure {
     public StructureData getData() {return data;}
 
     public Collection<StructureInstance> getInstances() {
-        return StructureInstanceManager.getInstance().getFiltered(struct -> struct.getData().getStructure().equals(this));
+        return StructureInstanceManager.getInstance().byTemplate(this);
     }
 
     /***

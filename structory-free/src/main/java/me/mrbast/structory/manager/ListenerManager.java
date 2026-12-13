@@ -53,7 +53,7 @@ public class ListenerManager {
     }
 
     private final Map<Class<? extends StructureEvent>, TreeMap<StructureEventPriority, Set<Caller>>> prioritizedListeners = new HashMap<>();
-    private final Map<Class<? extends StructureEvent>, Class<? extends StructureEvent>> willAlsoCall = new HashMap<>();
+    private final Map<Class<? extends StructureEvent>, List<Caller>> dispatch=new java.util.concurrent.ConcurrentHashMap<>();
 
     private static final ListenerManager instance = new ListenerManager();
 
@@ -63,35 +63,25 @@ public class ListenerManager {
 
     public synchronized void clear() {
         prioritizedListeners.clear();
-        willAlsoCall.clear();
+        dispatch.clear();
     }
 
-    private void call(Class<? extends StructureEvent> clazz, StructureEvent event) {
-        Class<? extends StructureEvent> superClazz;
-        List<Caller> callers = new ArrayList<>();
-        synchronized (this) {
-            superClazz = willAlsoCall.get(clazz);
-            Map<StructureEventPriority, Set<Caller>> prioritySetMap = prioritizedListeners.get(clazz);
-            if (prioritySetMap != null) {
-                prioritySetMap.values().forEach(callers::addAll);
-            }
+    private synchronized List<Caller> compile(Class<? extends StructureEvent> type){
+        List<Caller> cached=dispatch.get(type);if(cached!=null)return cached;
+        List<Class<?>> hierarchy=new ArrayList<>();
+        for(Class<?> c=type;c!=null&&StructureEvent.class.isAssignableFrom(c);c=c.getSuperclass())hierarchy.add(c);
+        List<Caller> callers=new ArrayList<>();
+        for(int i=hierarchy.size()-1;i>=0;i--){
+            var handlers=prioritizedListeners.get(hierarchy.get(i));if(handlers!=null)handlers.values().forEach(callers::addAll);
         }
-
-        if (superClazz != null) call(superClazz, event);
-        for (Caller caller : callers) {
-            try {
-                caller.call(event);
-            } catch (InvocationTargetException | IllegalAccessException e) {
-                throw new RuntimeException(e);
-            }
-        }
+        List<Caller> compiled=List.copyOf(callers);dispatch.put(type,compiled);return compiled;
     }
 
-    public void call(StructureEvent event) {
-        synchronized (this) {
-            if (!prioritizedListeners.containsKey(event.getClass())) registerSuperClasses(event.getClass());
-        }
-        call(event.getClass(), event);
+    public void call(StructureEvent event){
+        List<Caller> callers=dispatch.get(event.getClass());
+        if(callers==null)callers=compile(event.getClass());
+        for(Caller caller:callers)try{caller.call(event);}
+        catch(InvocationTargetException|IllegalAccessException e){throw new RuntimeException(e);}
     }
 
     /**
@@ -120,6 +110,7 @@ public class ListenerManager {
     public synchronized void unsubscribe(Object listener) {
         if (listener == null) return;
 
+        dispatch.clear();
         prioritizedListeners.entrySet().removeIf(eventEntry -> {
             TreeMap<StructureEventPriority, Set<Caller>> priorities = eventEntry.getValue();
             priorities.entrySet().removeIf(priorityEntry -> {
@@ -162,17 +153,7 @@ public class ListenerManager {
         Map<StructureEventPriority, Set<Caller>> map = prioritizedListeners.computeIfAbsent(
                 clazz, ignored -> new TreeMap<>(Comparator.comparingInt(StructureEventPriority::ordinal)));
         map.computeIfAbsent(priority, ignored -> new LinkedHashSet<>()).add(new Caller(method, target));
-        registerSuperClasses(clazz);
+        dispatch.clear();
     }
 
-    @SuppressWarnings("unchecked")
-    private synchronized void registerSuperClasses(Class<? extends StructureEvent> clazz) {
-        Class<? extends StructureEvent> subClass = clazz;
-        Class<?> superclass = clazz.getSuperclass();
-        while (superclass != null && StructureEvent.class.isAssignableFrom(superclass)) {
-            willAlsoCall.put(subClass, (Class<? extends StructureEvent>) superclass);
-            subClass = (Class<? extends StructureEvent>) superclass;
-            superclass = superclass.getSuperclass();
-        }
-    }
 }

@@ -37,13 +37,13 @@ public class StructureValidator {
     public static Valid checkNearby(Location center){
         final double distance = MainConfig.getInstance().distance;
 
-        Collection<StructureInstance> filtered = StructureInstanceManager.getInstance().getFiltered(instance -> {
+        boolean nearby = StructureInstanceManager.getInstance().nearby(center,distance).stream().anyMatch(instance -> {
             if (!Objects.equals(instance.getData().getCenter().getWorld(), center.getWorld())) return false;
-            return (instance.getData().getCenter().distance(center) < distance)
+            return (instance.getData().getCenter().distanceSquared(center) < distance*distance)
                     && MaterialUtil.areSame(instance.getData().getStructure().getData().getCheckBlock(), center.getBlock().getType());
         });
 
-        if(!filtered.isEmpty()) return Valid.STRUCTURE_NEARBY;
+        if(nearby) return Valid.STRUCTURE_NEARBY;
         return Valid.VALID;
     }
 

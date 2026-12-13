@@ -17,12 +17,14 @@ public class StructureManager {
     private StructureManager() { }
 
     private final Map<NamespacedKey, Structure> structures = new ConcurrentHashMap<>();
+    private final Map<org.bukkit.Material,Set<Structure>> activation=new ConcurrentHashMap<>();
     private final Map<String, NamespacedKey> structuresName = new ConcurrentHashMap<>();
 
 
-    public void registerStructure(Structure structure) {
+    public synchronized void registerStructure(Structure structure) {
         if(structures.containsKey(structure.getData().getKey())) return;
         this.structures.put(structure.getData().getKey(), structure);
+        if(structure.getData().getCheckBlock()!=null)activation.computeIfAbsent(structure.getData().getCheckBlock(),k->ConcurrentHashMap.newKeySet()).add(structure);
         this.structuresName.put(structure.getData().getKey().getKey(), structure.getData().getKey());
 
 
@@ -30,9 +32,10 @@ public class StructureManager {
 
     public void clear(){
         structures.clear();
-        structuresName.clear();
+        structuresName.clear();activation.clear();
     }
 
+    public Collection<Structure> byActivation(org.bukkit.Material material){return Collections.unmodifiableSet(activation.getOrDefault(material,Set.of()));}
     public NamespacedKey getStructureUUIDByName(String name){
         return structuresName.get(name);
     }

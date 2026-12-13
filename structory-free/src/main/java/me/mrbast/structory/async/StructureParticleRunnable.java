@@ -32,10 +32,14 @@ public class StructureParticleRunnable implements Runnable {
 
     @Override
     public void run() {
-        new ConcurrentHashMap<>(observers).forEach((structure, particle) ->
+        observers.forEach((structure, particle) ->
                 structure.getInstances().forEach(instance -> {
                     org.bukkit.Location center = instance.getData().getCenter();
-                    SchedulerUtil.region(center, () -> particle.show(center));
+                    if(center==null||center.getWorld()==null)return;
+                    SchedulerUtil.region(center, () -> {
+                        if(center.getWorld().isChunkLoaded(center.getBlockX()>>4,center.getBlockZ()>>4)&&
+                                me.mrbast.structory.manager.StructureInstanceManager.getInstance().get(instance.getData().getUUID()).orElse(null)==instance)particle.show(center);
+                    });
                 }));
     }
 }
