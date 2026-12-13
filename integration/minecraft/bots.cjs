@@ -157,6 +157,17 @@ async function main() {
   await stage(alice, 'saved-item-get');
   await stage(alice, 'setup');
   if (premium) {
+    await stage(alice,'outline-start');
+    await delay(1000);
+    await stage(alice,'outline-shared');
+    await delay(500);
+    await stage(alice,'outline-refresh');
+    await delay(1000);
+    await stage(alice,'outline-changed');
+    await delay(500);
+    await stage(alice,'outline-refresh');
+    await delay(1000);
+    await stage(alice,'outline-restored');
     await stage(alice, 'go-copper');
     await delay(5500);
     await stage(alice, 'fuel-empty');

@@ -321,6 +321,45 @@ public final class MinecraftHarness extends JavaPlugin {
                 click(p, center("physical").getBlock(), false);
                 require(rewards(p, "physical") == 1, "empty/replayed craft changed rewards");
             }
+            case "outline-start" -> {
+                require(premium,"outline test is Premium only");
+                outlineBlockShapes(p);
+                call(type("premium.decoration.particle.OutlineRuntime"),"frame",instance("physical"),24);
+                call(type("premium.decoration.particle.OutlineRuntime"),"frame",instance("virtual"),24);
+            }
+            case "outline-shared" -> {
+                Object first=outlineFrame("physical"),second=outlineFrame("virtual");
+                require(call(call(first,"placement"),"mesh")==call(call(second,"placement"),"mesh"),
+                        "same geometry in different templates did not share the mesh");
+                require(call(first,"samples")==call(second,"samples"),"sample sets duplicated");
+                Object samples=call(first,"samples");
+                for(int i=0;i<1000;i++)
+                    require(call(outlineFrame("physical"),"samples")==samples,"cached frames recreated their samples");
+                // Exercise the real render path on the server as well.
+                Class<?> shapeType=type("premium.decoration.particle.StructoryParticle$Shape");
+                Object outline=make(type("premium.decoration.particle.StructoryParticle"),
+                        shapeType.getField("STRUCTURE_OUTLINE").get(null));
+                call(outline,"play",make(type("premium.data.GenericContext"),instance("physical")),center("physical"));
+                Block block=center("physical").getBlock();
+                block.setBlockData(Bukkit.createBlockData("minecraft:stone_slab[type=top]"),false);
+                call(type("premium.decoration.particle.OutlineRuntime"),"invalidateAt",block.getLocation());
+            }
+            case "outline-refresh" -> {
+                call(type("premium.decoration.particle.OutlineRuntime"),"frame",instance("physical"),24);
+            }
+            case "outline-changed" -> {
+                Object first=outlineFrame("physical"),second=outlineFrame("virtual");
+                require(call(call(first,"placement"),"mesh")!=call(call(second,"placement"),"mesh"),
+                        "changed slab did not invalidate its outline");
+                Block block=center("physical").getBlock();block.setType(Material.DIAMOND_BLOCK,false);
+                call(type("premium.decoration.particle.OutlineRuntime"),"invalidateAt",block.getLocation());
+            }
+            case "outline-restored" -> {
+                Object first=outlineFrame("physical"),second=outlineFrame("virtual");
+                require(call(call(first,"placement"),"mesh")==call(call(second,"placement"),"mesh"),
+                        "restored layout did not reuse the existing shared mesh");
+                getLogger().info("STRUCTORY OUTLINE PASS: placed shapes, cross-template interning, 1000 cached frames, invalidation and restoration");
+            }
             case "fuel-empty" -> {
                 Object inst = instance("copper");
                 Object storage = unwrap(call(singleton("manager.StorageManager"), "getStorage", inst, "output"));
@@ -622,6 +661,71 @@ public final class MinecraftHarness extends JavaPlugin {
             loc.getBlock().setType(Material.AIR,false);
         }
         stressInstances.clear();stressTickIntervals.clear();
+    }
+
+    private Object outlineFrame(String id) throws Exception {
+        Object frame=call(type("premium.decoration.particle.OutlineRuntime"),"frame",instance(id),24);
+        require(frame!=null,"outline frame not ready for "+id);
+        require(((Number)call(call(frame,"samples"),"size")).intValue()>0,"outline samples empty for "+id);
+        return frame;
+    }
+    private java.util.List<?> outlineBoxes(Block b) throws Exception {
+        return (java.util.List<?>)call(type("premium.decoration.particle.OutlineRuntime"),"readBlockShape",b,0,0,0);
+    }
+    private int outlineBound(java.util.List<?> boxes,String property,boolean min) throws Exception {
+        require(!boxes.isEmpty(),"missing placed block shape");
+        int result=min?Integer.MAX_VALUE:Integer.MIN_VALUE;
+        for(Object b:boxes){
+            int value=((Number)call(b,property)).intValue();
+            result=min?Math.min(result,value):Math.max(result,value);
+        }
+        return result;
+    }
+    private void outlineBlockShapes(Player p) throws Exception {
+        Location loc=center("physical").clone().add(0,8,0);
+        Block block=loc.getBlock();
+        org.bukkit.block.data.BlockData previous=block.getBlockData();
+        final int U=4096;
+        try{
+            block.setBlockData(Bukkit.createBlockData("minecraft:stone_slab[type=bottom]"),false);
+            var bottom=outlineBoxes(block);
+            require(outlineBound(bottom,"y0",true)==0&&outlineBound(bottom,"y1",false)==U/2,"bottom slab height mismatch");
+            block.setBlockData(Bukkit.createBlockData("minecraft:stone_slab[type=top]"),false);
+            var top=outlineBoxes(block);
+            require(outlineBound(top,"y0",true)==U/2&&outlineBound(top,"y1",false)==U,"top slab height mismatch");
+            block.setBlockData(Bukkit.createBlockData("minecraft:stone_brick_stairs[facing=north,half=bottom,shape=straight]"),false);
+            var north=outlineBoxes(block);
+            require(north.size()>1&&outlineBound(north,"x0",true)==0&&outlineBound(north,"x1",false)==U,
+                    "stairs flattened or not block-local");
+            block.setBlockData(Bukkit.createBlockData("minecraft:stone_brick_stairs[facing=east,half=bottom,shape=straight]"),false);
+            require(!new java.util.HashSet<>(north).equals(new java.util.HashSet<>(outlineBoxes(block))),"stairs facing ignored");
+            block.setBlockData(Bukkit.createBlockData("minecraft:stone_brick_stairs[facing=east,half=bottom,shape=outer_left]"),false);
+            var corner=outlineBoxes(block);
+            require(!corner.equals(north)&&corner.size()>1,"corner stair lost its voxel shape");
+            block.setBlockData(Bukkit.createBlockData("minecraft:lightning_rod[facing=up]"),false);
+            var vertical=outlineBoxes(block);
+            require(outlineBound(vertical,"x1",false)-outlineBound(vertical,"x0",true)<U
+                    &&outlineBound(vertical,"y1",false)-outlineBound(vertical,"y0",true)==U,"vertical lightning rod is not thin");
+            block.setBlockData(Bukkit.createBlockData("minecraft:lightning_rod[facing=east]"),false);
+            var horizontal=outlineBoxes(block);
+            require(outlineBound(horizontal,"x1",false)-outlineBound(horizontal,"x0",true)==U
+                    &&outlineBound(horizontal,"y1",false)-outlineBound(horizontal,"y0",true)<U,"horizontal lightning rod facing ignored");
+            Material chain=Material.matchMaterial("IRON_CHAIN");if(chain==null)chain=Material.matchMaterial("CHAIN");
+            require(chain!=null,"chain material missing");
+            var chainData=(org.bukkit.block.data.Orientable)chain.createBlockData();
+            chainData.setAxis(org.bukkit.Axis.Y);block.setBlockData(chainData,false);
+            var chainY=outlineBoxes(block);
+            require(outlineBound(chainY,"x1",false)-outlineBound(chainY,"x0",true)<U,"chain rendered as full cube");
+            chainData.setAxis(org.bukkit.Axis.X);block.setBlockData(chainData,false);
+            var chainX=outlineBoxes(block);
+            require(outlineBound(chainX,"x1",false)-outlineBound(chainX,"x0",true)==U
+                    &&outlineBound(chainX,"y1",false)-outlineBound(chainX,"y0",true)<U,"chain axis ignored");
+            block.setBlockData(Bukkit.createBlockData("minecraft:oak_fence[north=true,east=false,south=false,west=false]"),false);
+            var fence=outlineBoxes(block);
+            require(outlineBound(fence,"z0",true)==0&&outlineBound(fence,"z1",false)<U,"fence connection ignored");
+            block.setType(Material.AIR,false);require(outlineBoxes(block).isEmpty(),"air rendered");
+            block.setType(Material.BARRIER,false);require(outlineBoxes(block).isEmpty(),"barrier rendered");
+        }finally{block.setBlockData(previous,false);}
     }
 
     private void crashAt(Player p, String checkpointName) throws Exception {

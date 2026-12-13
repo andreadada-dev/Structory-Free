@@ -76,7 +76,7 @@ public final class PreviewCommand implements CommandExecutor {
                 .ingredient('#', ingredients.filler(MaterialKey.BLACK_STAINED_GLASS_PANE))
                 .ingredient('I', ingredients.display(MaterialKey.BOOK,
                         ChatColor.YELLOW + "Structory " + PreviewCatalog.VERSION + " - " + PreviewCatalog.EDITION,
-                        ChatColor.GRAY + PreviewCatalog.upcoming().size() + " release notes",
+                        ChatColor.GRAY.toString() + PreviewCatalog.upcoming().size() + " release notes",
                         ChatColor.GREEN + "New" + ChatColor.GRAY + " / " + ChatColor.AQUA + "Improvements",
                         ChatColor.GOLD + "Bug fixes" + ChatColor.GRAY + " / " + ChatColor.LIGHT_PURPLE + "Compatibility",
                         ChatColor.GRAY + "Hover to read. Nothing is activated here."))
