@@ -35,7 +35,7 @@ public class StructureParticleRunnable implements Runnable {
         observers.forEach((structure, particle) ->
                 structure.getInstances().forEach(instance -> {
                     org.bukkit.Location center = instance.getData().getCenter();
-                    if(center==null||center.getWorld()==null)return;
+                    if(center==null||center.getWorld()==null||me.mrbast.structory.util.ParticleVisibility.nearestStride(center,16)==0)return;
                     SchedulerUtil.region(center, () -> {
                         if(center.getWorld().isChunkLoaded(center.getBlockX()>>4,center.getBlockZ()>>4)&&
                                 me.mrbast.structory.manager.StructureInstanceManager.getInstance().get(instance.getData().getUUID()).orElse(null)==instance&&me.mrbast.structory.util.ParticleVisibility.nearestStride(center,16)>0)particle.show(center);
