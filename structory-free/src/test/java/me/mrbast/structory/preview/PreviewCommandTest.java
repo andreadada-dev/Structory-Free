@@ -8,9 +8,15 @@ import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.contains;
 
 class PreviewCommandTest {
-    @Test void catalogContainsOnlyExplicitExperimentsAndIsImmutable() {
+    @Test void catalogueIsEditionSpecificCompleteAndImmutable() {
         var features = PreviewCatalog.upcoming();
-        assertTrue(features.isEmpty(), "Free has no gated experimental feature in this build");
+        assertTrue(features.size() > 21, "release notes must fill more than one page");
+        assertEquals(features.size(), features.stream().map(PreviewCatalog.Feature::id).distinct().count());
+        assertTrue(features.stream().allMatch(f -> !f.title().isBlank() && !f.description().isBlank()));
+        assertTrue(features.stream().noneMatch(PreviewCatalog.Feature::experimental));
+        assertTrue(features.stream().noneMatch(f -> List.of("virtual-crafting","auto-crafting","sql-persistence","generator").contains(f.id())));
+        assertTrue(features.stream().anyMatch(f -> f.category() == PreviewCatalog.Category.FIXED));
+        assertTrue(features.stream().anyMatch(f -> f.category() == PreviewCatalog.Category.COMPATIBILITY));
         assertThrows(UnsupportedOperationException.class, () -> features.add(null));
     }
 
@@ -19,8 +25,9 @@ class PreviewCommandTest {
         when(sender.hasPermission(PreviewCommand.PERMISSION)).thenReturn(true);
         PreviewCommand command = new PreviewCommand(() -> { throw new AssertionError("GUI opened from console"); });
         assertTrue(command.onCommand(sender, null, "structory", new String[0]));
-        verify(sender).sendMessage("Structory Preview - experimental features (read-only)");
-        verify(sender).sendMessage("No experimental features in this build.");
+        verify(sender).sendMessage("Structory Preview - 26.3 Free (read-only changelog)");
+        verify(sender).sendMessage(contains("[Bug fix]"));
+        verify(sender, never()).sendMessage(contains("Auto Crafting"));
     }
 
     @Test void deniedPermissionNeverOpensMenu() {

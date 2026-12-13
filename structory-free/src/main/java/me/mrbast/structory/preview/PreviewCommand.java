@@ -18,6 +18,8 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.function.Supplier;
 
@@ -48,12 +50,13 @@ public final class PreviewCommand implements CommandExecutor {
                 if (player.isOnline() && player.hasPermission(PERMISSION)) open(player);
             });
         } else {
-            sender.sendMessage("Structory Preview - experimental features (read-only)");
+            sender.sendMessage("Structory Preview - " + PreviewCatalog.VERSION + " " + PreviewCatalog.EDITION + " (read-only changelog)");
             var features = PreviewCatalog.upcoming();
-            if (features.isEmpty()) sender.sendMessage("No experimental features in this build.");
+            if (features.isEmpty()) sender.sendMessage("No release notes in this build.");
             for (PreviewCatalog.Feature feature : features) {
-                sender.sendMessage(feature.title() + " - " + feature.description());
-                sender.sendMessage("  Opt-in configuration: " + feature.optIn());
+                sender.sendMessage("[" + feature.category().label() + "] " + feature.title() + " - " + feature.description());
+                if (feature.experimental()) sender.sendMessage("  Experimental / opt-in");
+                if (!feature.optIn().isBlank()) sender.sendMessage("  Configuration: " + feature.optIn());
             }
         }
         return true;
@@ -63,7 +66,7 @@ public final class PreviewCommand implements CommandExecutor {
         if (gui != null) return gui;
         ingredients = new BukkitIngredients(manager.versionAdapter());
         gui = DadaGui.<Player, ItemStack>pagedEntries('x')
-                .title(ChatColor.DARK_GRAY + "Structory " + ChatColor.GRAY + " | " + ChatColor.YELLOW + "Preview")
+                .title(ChatColor.DARK_GRAY + "Structory " + ChatColor.GRAY + " | " + ChatColor.YELLOW + "What\'s new " + PreviewCatalog.VERSION)
                 .layout(
                         "# # # # I # # # #",
                         "# x x x x x x x #",
@@ -72,11 +75,11 @@ public final class PreviewCommand implements CommandExecutor {
                         "# # # < P > # # C")
                 .ingredient('#', ingredients.filler(MaterialKey.BLACK_STAINED_GLASS_PANE))
                 .ingredient('I', ingredients.display(MaterialKey.BOOK,
-                        ChatColor.YELLOW + "Upcoming features",
-                        ChatColor.GRAY + (PreviewCatalog.upcoming().isEmpty()
-                                ? "No experimental features in this build." : "Experimental features only."),
-                        ChatColor.GRAY + "Opt-in only; not release-certified.",
-                        ChatColor.GRAY + "Information only. No feature is activated here."))
+                        ChatColor.YELLOW + "Structory " + PreviewCatalog.VERSION + " - " + PreviewCatalog.EDITION,
+                        ChatColor.GRAY + PreviewCatalog.upcoming().size() + " release notes",
+                        ChatColor.GREEN + "New" + ChatColor.GRAY + " / " + ChatColor.AQUA + "Improvements",
+                        ChatColor.GOLD + "Bug fixes" + ChatColor.GRAY + " / " + ChatColor.LIGHT_PURPLE + "Compatibility",
+                        ChatColor.GRAY + "Hover to read. Nothing is activated here."))
                 .ingredient('<', ingredients.dynamicSlot(context -> {
                     boolean enabled = context.session().getAttribute(PageAttributes.HAS_PREVIOUS, Boolean.class).orElse(false);
                     return GuiSlot.<Player, ItemStack>builder(ingredients.stack(
@@ -89,7 +92,7 @@ public final class PreviewCommand implements CommandExecutor {
                             enabled ? MaterialKey.ARROW : MaterialKey.GRAY_STAINED_GLASS_PANE,
                             1, ChatColor.YELLOW + "Next page")).button().build();
                 }))
-                .ingredient('P', ingredients.display(MaterialKey.PAPER, ChatColor.GRAY + "Read-only catalogue"))
+                .ingredient('P', ingredients.display(MaterialKey.PAPER, ChatColor.GRAY + "Use arrows to browse pages"))
                 .ingredient('C', ingredients.clickable(MaterialKey.BARRIER,
                         ChatColor.RED + "Close", click -> click.close(), ChatColor.GRAY + "Close preview."))
                 .emptyIngredient(ingredients.display(MaterialKey.GRAY_STAINED_GLASS_PANE, " "))
@@ -109,12 +112,44 @@ public final class PreviewCommand implements CommandExecutor {
     }
 
     private GuiEntry<Player, ItemStack> entry(PreviewCatalog.Feature feature) {
+        ChatColor color = switch (feature.category()) {
+            case NEW -> ChatColor.GREEN;
+            case IMPROVED -> ChatColor.AQUA;
+            case FIXED -> ChatColor.GOLD;
+            case COMPATIBILITY -> ChatColor.LIGHT_PURPLE;
+            case REMOVED -> ChatColor.RED;
+        };
+        MaterialKey icon = switch (feature.category()) {
+            case NEW, COMPATIBILITY -> MaterialKey.BOOK;
+            case IMPROVED -> MaterialKey.ARROW;
+            case FIXED -> MaterialKey.PAPER;
+            case REMOVED -> MaterialKey.BARRIER;
+        };
+        List<String> lore = new ArrayList<>();
+        lore.add(color + feature.category().label());
+        lore.add("");
+        appendWrapped(lore, feature.description(), ChatColor.GRAY);
+        if (feature.experimental()) lore.add(ChatColor.GOLD + "Experimental / opt-in");
+        if (!feature.optIn().isBlank()) {
+            lore.add("");
+            lore.add(ChatColor.YELLOW + "Configuration:");
+            appendWrapped(lore, feature.optIn(), ChatColor.GRAY);
+        }
         return (context, slot) -> GuiSlot.<Player, ItemStack>builder(
-                ingredients.stack(MaterialKey.PAPER, 1, ChatColor.YELLOW + feature.title(),
-                        ChatColor.GRAY + feature.description(),
-                        ChatColor.GOLD + "Experimental / opt-in",
-                        ChatColor.GRAY + feature.optIn(),
-                        ChatColor.DARK_GRAY + "Read-only: does not enable this feature."))
+                ingredients.stack(icon, 1, color + feature.title(), lore.toArray(String[]::new)))
                 .display().build();
+    }
+
+    private static void appendWrapped(List<String> lore, String value, ChatColor color) {
+        StringBuilder line = new StringBuilder();
+        for (String word : value.split(" ")) {
+            if (line.length() > 0 && line.length() + 1 + word.length() > 42) {
+                lore.add(color + line.toString());
+                line.setLength(0);
+            }
+            if (line.length() > 0) line.append(' ');
+            line.append(word);
+        }
+        if (line.length() > 0) lore.add(color + line.toString());
     }
 }

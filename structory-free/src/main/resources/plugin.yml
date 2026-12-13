@@ -19,7 +19,7 @@ permissions:
     description: Allows /structory help
     default: op
   structory.cmd.preview:
-    description: View experimental Structory features without enabling them
+    description: View Structory release notes without changing configuration
     default: op
   structory.cmd.reload:
     description: Allows /structory reload

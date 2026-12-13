@@ -74,11 +74,14 @@ async function preview(alice, bob) {
   // Assert the real listener's cancellation in all editions. A native click
   // is additionally exercised when the protocol client can encode the lore.
   await stage(alice, 'preview-readonly');
-  if (!(premium && version === '26.3')) {
+  if (version !== '26.3') {
     await alice.clickWindow(10, 0, 0);
     await delay(800);
   }
   await stage(alice, 'preview-verify');
+  await stage(alice, 'preview-next');
+  await stage(alice, 'preview-next-check');
+  await stage(alice, 'preview-prev-check');
   if (alice.currentWindow) alice.closeWindow(alice.currentWindow);
   let deniedOpened = false;
   const opened = () => { deniedOpened = true; };

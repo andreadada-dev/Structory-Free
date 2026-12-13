@@ -162,6 +162,22 @@ public final class MinecraftHarness extends JavaPlugin {
                 require(p.getItemOnCursor().getType().isAir(), "native click transferred a GUI item");
                 require(java.util.Arrays.equals(before, p.getInventory().getStorageContents()), "native click changed player inventory");
             }
+            case "preview-next" -> {
+                org.bukkit.inventory.Inventory top = (org.bukkit.inventory.Inventory) call(p.getOpenInventory(), "getTopInventory");
+                require(top.getSize() == 45 && top.getItem(41).getType() == Material.ARROW, "missing next page");
+                previewItems.put(p.getUniqueId(),top.getItem(10).clone());
+                guiClick(p,41,false);
+            }
+            case "preview-next-check" -> {
+                org.bukkit.inventory.Inventory top = (org.bukkit.inventory.Inventory) call(p.getOpenInventory(), "getTopInventory");
+                require(!previewItems.get(p.getUniqueId()).equals(top.getItem(10)), "next page did not change entries");
+                require(top.getItem(39).getType() == Material.ARROW, "missing previous page");
+                guiClick(p,39,false);
+            }
+            case "preview-prev-check" -> {
+                org.bukkit.inventory.Inventory top = (org.bukkit.inventory.Inventory) call(p.getOpenInventory(), "getTopInventory");
+                require(previewItems.remove(p.getUniqueId()).equals(top.getItem(10)), "previous page did not restore entries");
+            }
             case "permissions" -> {
                 boolean expected = p.getName().equals("E2EAlice");
                 require(p.hasPermission("structory.cmd.preview") == expected, "preview permission mismatch");
