@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.server
+import ssl
+import threading
 import json
 import os
 from pathlib import Path
@@ -264,13 +267,62 @@ def console_checks(process, log):
     raise RuntimeError("Console preview did not return its catalogue")
 
 
+def start_license_fixture(root: Path):
+    """Loopback HTTPS fixture. Original plugin JAR is unmodified; only the
+    test harness injects this endpoint. No production keys or public requests."""
+    directory = root / "license-fixture"
+    directory.mkdir()
+    mode = directory / "mode"
+    mode.write_text("online")
+    cert, key = directory / "cert.pem", directory / "key.pem"
+    run("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+        "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1",
+        "-keyout", key, "-out", cert, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    java_home = Path(os.environ["JAVA_HOME"]) if "JAVA_HOME" in os.environ else Path(shutil.which("java")).resolve().parent.parent
+    trust = directory / "cacerts"
+    shutil.copyfile(java_home / "lib/security/cacerts", trust)
+    run("keytool", "-importcert", "-noprompt", "-alias", "structory-e2e", "-file", cert,
+        "-keystore", trust, "-storepass", "changeit", stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path != "/health":
+                self.send_error(404)
+                return
+            online = mode.read_text().strip() == "online"
+            body = b'{"ok":true}' if online else b'{"error":"unavailable"}'
+            self.send_response(200 if online else 503)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, fmt, *values):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(cert, key)
+    server.socket = tls.wrap_socket(server.socket, server_side=True)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    endpoint = f"https://127.0.0.1:{server.server_port}/v1/licenses/verify"
+    jvm = [f"-Djavax.net.ssl.trustStore={trust}", "-Djavax.net.ssl.trustStorePassword=changeit",
+           f"-Dstructory.e2e.license.url={endpoint}", f"-Dstructory.e2e.license.state={mode}"]
+    return server, thread, mode, jvm
+
+
 def run_server(args, root, jar, port, phase):
     log = root / f"{phase}.log"
     model = root / "plugins/Structory/blockdisplay/generator_1.json"
     before = None
+    license_jvm = []
+    if args.edition == "premium":
+        _, _, mode, license_jvm = args.license_fixture
+        mode.write_text("online")
     with log.open("w") as stream:
         process = subprocess.Popen(
-            ["java", "-Xms512M", "-Xmx2G", "-Dstructory.e2e=true",
+            ["java", "-Xms512M", "-Xmx2G", "-Dstructory.e2e=true", *license_jvm,
              f"-Dstructory.e2e.edition={args.edition}", f"-Dstructory.e2e.platform={args.platform}",
              "-jar", str(jar), "nogui"], cwd=root, stdin=subprocess.PIPE, stdout=stream,
             stderr=subprocess.STDOUT, text=True, env={k: v for k, v in os.environ.items() if k != "STRUCTORY_LICENSE_KEY"})
@@ -286,7 +338,7 @@ def run_server(args, root, jar, port, phase):
             # No credentials or external server address are provided to clients.
             bot_env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "LC_ALL") if k in os.environ}
             run("node", HERE / "bots.cjs", args.version, port, args.edition, phase,
-                cwd=HERE, env=bot_env, timeout=420)
+                cwd=HERE, env=bot_env, timeout=480)
             if before is not None and model.read_bytes() != before:
                 raise RuntimeError("User-customized generator JSON was overwritten during reload")
         finally:
@@ -345,12 +397,15 @@ def main():
     if any(root.iterdir()):
         raise RuntimeError("Refusing to use a nonempty test directory")
     print(f"Disposable world: {root}", flush=True)
+    args.license_fixture = None
     try:
         jar = server_jar(args.platform, args.version, args.cache.resolve())
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
         prepare(root, args.plugin, args.harness, args.edition, port)
+        if args.edition == "premium":
+            args.license_fixture = start_license_fixture(root)
         fingerprint = run_server(args, root, jar, port, "initial")
         run_server(args, root, jar, port, "restart")
         if args.edition == "premium":
@@ -374,6 +429,11 @@ def main():
             print("\n".join(log.read_text(errors="replace").splitlines()[-180:]), file=sys.stderr)
         raise
     finally:
+        if args.license_fixture is not None:
+            server, thread, _, _ = args.license_fixture
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
         # Persistent Docker runners must not accumulate disposable worlds.
         # Never delete a user-specified working directory.
         if args.work_dir is None and not args.keep_work_dir:

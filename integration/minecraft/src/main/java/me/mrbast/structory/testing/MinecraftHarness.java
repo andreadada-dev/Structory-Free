@@ -74,6 +74,7 @@ public final class MinecraftHarness extends JavaPlugin {
             structory = Bukkit.getPluginManager().getPlugin("Structory");
             require(structory != null && structory.isEnabled(), "Structory did not enable");
             premium = "premium".equals(System.getProperty("structory.e2e.edition"));
+            if (premium) installLicenseFixture();
             Files.createDirectories(getDataFolder().toPath());
             state = getDataFolder().toPath().resolve("instances.properties");
             if (Files.exists(state)) {
@@ -86,6 +87,22 @@ public final class MinecraftHarness extends JavaPlugin {
             getLogger().log(java.util.logging.Level.SEVERE, "STRUCTORY_E2E FAIL boot", ex);
             Bukkit.getPluginManager().disablePlugin(this);
         }
+    }
+
+    private void installLicenseFixture() throws Exception {
+        // Test-only injection into the actual production HTTPS client, before
+        // any native clients join. No entitlement state or clock is mocked.
+        java.net.URI endpoint = java.net.URI.create(System.getProperty("structory.e2e.license.url"));
+        require("127.0.0.1".equals(endpoint.getHost()), "License fixture must be loopback");
+        Class<?> service = type("license.LicenseService");
+        Object client = type("license.DadaLicenseClient").getConstructor(java.net.URI.class).newInstance(endpoint);
+        var field = service.getDeclaredField("client");
+        field.setAccessible(true);
+        synchronized (service) { field.set(null, client); }
+    }
+
+    private void setLicenseFixture(String mode) throws Exception {
+        Files.writeString(Path.of(System.getProperty("structory.e2e.license.state")),mode);
     }
 
     @Override public boolean onCommand(CommandSender sender, Command cmd, String label, String[] args) {
@@ -374,12 +391,13 @@ public final class MinecraftHarness extends JavaPlugin {
                 Object snapshot=call(type("license.LicenseService"),"snapshot");
                 require(((Number)call(snapshot,"players")).intValue()==20,"expected exactly 20 online players");
                 require(bool(call(type("license.LicenseService"),"premiumAllowed")),"free allowance at 20 was blocked");
-                require("NO_KEY".equals(String.valueOf(call(snapshot,"verification"))),"E2E must not use a paid key");
+                require(!"VALID".equals(String.valueOf(call(snapshot,"verification"))),"E2E must not use a paid key");
             }
             case "license-paused" -> {
                 Object snapshot=call(type("license.LicenseService"),"snapshot");
                 require(((Number)call(snapshot,"players")).intValue()==21,"expected exactly 21 online players");
                 require(!bool(call(type("license.LicenseService"),"premiumAllowed")),"21 players did not pause Premium");
+                require("NO_KEY".equals(String.valueOf(call(snapshot,"verification"))),"healthy no-key response not observed");
                 Object inst=instance("copper"), storage=unwrap(call(singleton("manager.StorageManager"),"getStorage",inst,"output"));
                 require(!bool(call(type("persistence.transaction.CraftingTransactionService"),"storageBlocked",ids.get("copper"))),"admitted generator cycle did not settle");
                 licenseFuel=((Number)call(singleton("premium.resource.ResourceOption"),"balance",inst,"fuel")).longValue();
@@ -427,6 +445,25 @@ public final class MinecraftHarness extends JavaPlugin {
                 require(((Collection<?>)call(recipes,"getRecipesSnapshot")).size()==licenseRecipeCount,"recipe catalogue was lost");
                 require(((Collection<?>)call(recipes,"getAvailableRecipesSnapshot")).size()==licenseRecipeCount,"full operational recipe view did not resume");
                 getLogger().info("STRUCTORY LICENSE PASS: 20/21 real native clients, suspended tasks and Bukkit listeners, intact recipe catalogue/fuel/storage/state, automatic resume");
+            }
+            case "license-fixture-offline" -> setLicenseFixture("offline");
+            case "license-fixture-online" -> setLicenseFixture("online");
+            case "license-offline-active" -> {
+                Object snapshot=call(type("license.LicenseService"),"snapshot");
+                require(((Number)call(snapshot,"players")).intValue()==21,"outage test requires 21 players");
+                require("UNAVAILABLE".equals(String.valueOf(call(snapshot,"verification"))),"HTTPS 503 was not detected");
+                require(bool(call(type("license.LicenseService"),"premiumAllowed")),"outage disabled Premium");
+                require(outlineListenerCount()>0,"offline mode did not keep optional listeners active");
+                Object recipes=singleton("manager.RecipeManager");
+                require(((Collection<?>)call(recipes,"getAvailableRecipesSnapshot")).size()==licenseRecipeCount,"offline recipes missing");
+            }
+            case "license-online-restricted" -> {
+                Object snapshot=call(type("license.LicenseService"),"snapshot");
+                require(((Number)call(snapshot,"players")).intValue()==21,"recovery test requires 21 players");
+                require("NO_KEY".equals(String.valueOf(call(snapshot,"verification"))),"service recovery was not detected");
+                require(!bool(call(type("license.LicenseService"),"premiumAllowed")),"healthy service did not restore limit");
+                require(outlineListenerCount()==0,"outline handlers did not suspend after service recovery");
+                getLogger().info("STRUCTORY LICENSE OUTAGE PASS: HTTPS 503 enabled all features at 21; healthy recovery suspended without player changes");
             }
             case "fuel-empty" -> {
                 Object inst = instance("copper");

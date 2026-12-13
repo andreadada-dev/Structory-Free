@@ -180,7 +180,7 @@ async function main() {
     }
     await stage(alice,'license-twenty');
     const last=await connect('E2ELicense18');
-    await delay(3000); // settle any already-admitted durable generation
+    await delay(5000); // settle asynchronous health probe and already-admitted generation
     await stage(alice,'license-paused');
     await delay(6500); // longer than normal generator interval
     await stage(alice,'license-still-paused');
@@ -188,6 +188,14 @@ async function main() {
     await stage(alice,'license-twenty');
     await delay(6500);
     await stage(alice,'license-resumed');
+    await stage(alice,'license-fixture-offline');
+    const offline = await connect('E2ELicense18');
+    await delay(5000);
+    await stage(alice,'license-offline-active');
+    await stage(alice,'license-fixture-online');
+    await delay(36000); // retry after the first unavailable response (30s backoff)
+    await stage(alice,'license-online-restricted');
+    await disconnect(offline);
     for(const bot of extra)await disconnect(bot);
   }
   // Bob must not accidentally pick up the first physical craft's world reward.
