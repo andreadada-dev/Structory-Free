@@ -133,6 +133,12 @@ async function main() {
   await stage(alice, 'saved-item-save');
   await stage(alice, 'saved-item-get');
   await stage(alice, 'setup');
+  if (premium) {
+    await stage(alice, 'go-copper');
+    await delay(5500);
+    await stage(alice, 'fuel-empty');
+    await stage(alice, 'fuel-deposit');
+  }
   // Bob must not accidentally pick up the first physical craft's world reward.
   await stage(bob, 'go-far');
   await stage(alice, 'go-physical');
@@ -156,6 +162,8 @@ async function main() {
   if (premium) {
     await stage(alice, 'go-copper');
     await stage(alice, 'copper');
+    await delay(5500);
+    await stage(alice, 'copper-full');
     await stage(alice, 'go-private');
     await stage(alice, 'privacy-owner');
     await stage(bob, 'go-private');

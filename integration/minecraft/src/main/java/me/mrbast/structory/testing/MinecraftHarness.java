@@ -260,6 +260,28 @@ public final class MinecraftHarness extends JavaPlugin {
                 click(p, center("physical").getBlock(), false);
                 require(rewards(p, "physical") == 1, "empty/replayed craft changed rewards");
             }
+            case "fuel-empty" -> {
+                Object inst = instance("copper");
+                Object storage = unwrap(call(singleton("manager.StorageManager"), "getStorage", inst, "output"));
+                Object resources = singleton("premium.resource.ResourceOption");
+                require(((Number) call(resources, "balance", inst, "fuel")).longValue() == 0, "generator has unearned fuel");
+                require(((Number) call(storage, "getTotalAmount")).intValue() == 0, "generator produced without fuel");
+                require("needs-fuel".equals(call(singleton("premium.state.StructureStateOption"), "getCurrentState", inst)), "missing needs-fuel state");
+            }
+            case "fuel-deposit" -> {
+                Object inst = instance("copper");
+                p.getInventory().clear();
+                p.getInventory().setItemInMainHand(new ItemStack(Material.COAL, 4));
+                for (int i = 0; i < 4; i++) click(p, center("copper").getBlock(), false);
+                require(count(p, Material.COAL) == 0, "fuel was not consumed exactly once per click");
+                require(((Number) call(singleton("premium.resource.ResourceOption"), "balance", inst, "fuel")).longValue() == 6400, "wrong fuel credit");
+                require("fueled".equals(call(singleton("premium.state.StructureStateOption"), "getCurrentState", inst)), "fuel state transition missing");
+            }
+            case "copper-full" -> {
+                Object inst = instance("copper");
+                require("output-full".equals(call(singleton("premium.state.StructureStateOption"), "getCurrentState", inst)), "full state not emitted");
+                require(((Number) call(singleton("premium.resource.ResourceOption"), "balance", inst, "fuel")).longValue() > 0, "fuel balance lost");
+            }
             case "copper" -> {
                 Object inst = instance("copper");
                 Location generatorCenter = center("copper");
@@ -438,6 +460,7 @@ public final class MinecraftHarness extends JavaPlugin {
                     Object storage = unwrap(call(singleton("manager.StorageManager"), "getStorage", generator, "output"));
                     require(storage != null && ((Number) call(storage, "getTotalAmount")).intValue() == 30,
                             "generator output lost after restart");
+                    require(((Number) call(singleton("premium.resource.ResourceOption"), "balance", generator, "fuel")).longValue() > 0, "fuel not persisted");
                     require(instance("private") != null, "private instance lost");
                 }
             }
