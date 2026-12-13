@@ -26,7 +26,7 @@ class PreviewCommandTest {
         PreviewCommand command = new PreviewCommand(() -> { throw new AssertionError("GUI opened from console"); });
         assertTrue(command.onCommand(sender, null, "structory", new String[0]));
         verify(sender).sendMessage("Structory Preview - 26.3 Free (read-only changelog)");
-        verify(sender).sendMessage(contains("[Bug fix]"));
+        verify(sender).sendMessage(contains("[Bug fix] Layout builder order"));
         verify(sender, never()).sendMessage(contains("Auto Crafting"));
     }
 
