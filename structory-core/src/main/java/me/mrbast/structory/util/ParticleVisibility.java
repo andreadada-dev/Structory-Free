@@ -28,12 +28,15 @@ public final class ParticleVisibility implements Listener {
         SpatialIndex.ChunkKey key=new SpatialIndex.ChunkKey(v.world,v.x>>4,v.z>>4);
         Set<Viewer> set=chunks.get(key);if(set!=null){set.remove(v);if(set.isEmpty())chunks.remove(key,set);}
     }
-    private static synchronized void update(UUID id,Location location){
+    private static void update(UUID id,Location location){
         if(location==null||location.getWorld()==null)return;
         Viewer v=new Viewer(id,location.getWorld().getUID(),location.getBlockX(),location.getBlockY(),location.getBlockZ());
         if(v.equals(viewers.get(id)))return;
-        remove(id);viewers.put(id,v);
-        chunks.computeIfAbsent(new SpatialIndex.ChunkKey(v.world,v.x>>4,v.z>>4),k->ConcurrentHashMap.newKeySet()).add(v);
+        synchronized(ParticleVisibility.class){
+            if(v.equals(viewers.get(id)))return;
+            remove(id);viewers.put(id,v);
+            chunks.computeIfAbsent(new SpatialIndex.ChunkKey(v.world,v.x>>4,v.z>>4),k->ConcurrentHashMap.newKeySet()).add(v);
+        }
     }
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true) public void move(PlayerMoveEvent e){update(e.getPlayer().getUniqueId(),e.getTo());}
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true) public void teleport(PlayerTeleportEvent e){update(e.getPlayer().getUniqueId(),e.getTo());}

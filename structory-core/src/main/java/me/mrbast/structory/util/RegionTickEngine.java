@@ -15,6 +15,7 @@ public final class RegionTickEngine {
     private static final PriorityQueue<Job> DUE=new PriorityQueue<>(Comparator
             .comparingLong((Job j)->j.due).thenComparingLong(j->j.id));
     private static final Set<Job> LIVE=new HashSet<>();
+    private record Dispatch(Job job,long token){}
     private static final AtomicLong IDS=new AtomicLong(), EXECUTED=new AtomicLong(), SKIPPED=new AtomicLong();
     private static long tick;
     private static PlatformTask driver;
@@ -31,32 +32,56 @@ public final class RegionTickEngine {
         }
     }
     private static void advance(){
-        Map<SpatialIndex.ChunkKey,List<Job>> groups=new HashMap<>();
+        Map<SpatialIndex.ChunkKey,List<Dispatch>> groups=new HashMap<>();
         synchronized(LOCK){
             tick++;
             while(!DUE.isEmpty()&&DUE.peek().due<=tick){
                 Job job=DUE.poll();
                 if(job.cancelled)continue;
                 job.due=tick+job.period;DUE.add(job);
-                if(job.pending){SKIPPED.incrementAndGet();continue;}
-                job.pending=true;
-                groups.computeIfAbsent(job.chunk,k->new ArrayList<>()).add(job);
+                // A region callback can retire without running (world unload).
+                // Expire only queued work, never a callback already executing.
+                if(job.running||(job.pending&&tick-job.queuedAt<200)){SKIPPED.incrementAndGet();continue;}
+                job.pending=true;job.queuedAt=tick;
+                groups.computeIfAbsent(job.chunk,k->new ArrayList<>()).add(new Dispatch(job,++job.token));
             }
         }
-        groups.values().forEach(jobs->{
-            try{SchedulerUtil.region(jobs.get(0).location,()->{
-                for(Job j:jobs){
-                    try{
-                        if(!j.cancelled){
-                            j.action.run();EXECUTED.incrementAndGet();
-                        }
-                    }catch(RuntimeException error){
+        groups.values().forEach(dispatches->{
+            try{SchedulerUtil.region(dispatches.get(0).job.location,()->{
+                for(Dispatch dispatch:dispatches){
+                    Job j=dispatch.job;
+                    synchronized(LOCK){
+                        if(j.cancelled||j.token!=dispatch.token||!j.pending)continue;
+                        j.pending=false;j.running=true;
+                    }
+                    try{j.action.run();EXECUTED.incrementAndGet();}
+                    catch(RuntimeException error){
                         java.util.logging.Logger.getLogger("Structory").log(java.util.logging.Level.WARNING,"Shared region task failed",error);
                         j.cancel();
-                    }finally{j.pending=false;}
+                    }finally{synchronized(LOCK){j.running=false;}}
                 }
-            });}catch(RuntimeException rejected){jobs.forEach(j->{j.pending=false;SKIPPED.incrementAndGet();});}
+            });}catch(RuntimeException rejected){
+                synchronized(LOCK){for(Dispatch dispatch:dispatches)if(dispatch.job.token==dispatch.token){dispatch.job.pending=false;SKIPPED.incrementAndGet();}}
+            }
         });
+    }
+
+    /** Move a sleeping job's next check forward. Does not replay missed ticks. */
+    public static void wake(PlatformTask task){
+        if(!(task instanceof Job j))return;
+        synchronized(LOCK){
+            if(j.cancelled)return;
+            DUE.remove(j);j.due=Math.min(j.due,tick+1);DUE.add(j);
+        }
+    }
+
+    /** Back off a job while idle; notifications can wake it sooner. */
+    public static void backoff(PlatformTask task,long ticks){
+        if(!(task instanceof Job j))return;
+        synchronized(LOCK){
+            if(j.cancelled)return;
+            DUE.remove(j);j.due=Math.max(j.due,tick+Math.max(1,ticks));DUE.add(j);
+        }
     }
     public static void clear(){
         synchronized(LOCK){
@@ -70,7 +95,7 @@ public final class RegionTickEngine {
     private static final class Job implements PlatformTask {
         final long id=IDS.incrementAndGet(),period;
         final Location location;final SpatialIndex.ChunkKey chunk;final Runnable action;
-        long due;volatile boolean pending,cancelled;
+        long due,queuedAt,token;boolean pending,running;volatile boolean cancelled;
         Job(Location location,Runnable action,long due,long period){
             this.location=location;this.chunk=SpatialIndex.ChunkKey.of(location);
             this.action=action;this.due=due;this.period=period;
