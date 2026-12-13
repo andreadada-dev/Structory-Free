@@ -42,6 +42,7 @@ public class Structory extends JavaPlugin {
         Version.prepare(this);
         platform = Platform.prepare(this);
         SchedulerUtil.init(this, platform);
+        me.mrbast.structory.util.ParticleVisibility.install(this);
         StructoryAPI.bind(this);
 
         ConfigInit.init();
@@ -92,6 +93,7 @@ public class Structory extends JavaPlugin {
         particles.clear();
 
         OptionManager.getInstance().clear();
+        me.mrbast.structory.util.ParticleVisibility.clear();
         SchedulerUtil.shutdown();
         if (metrics != null) metrics.shutdown();
 
