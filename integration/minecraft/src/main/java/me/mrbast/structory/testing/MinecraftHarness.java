@@ -53,6 +53,9 @@ public final class MinecraftHarness extends JavaPlugin {
     private Object stressProbe;
     private long stressLastTick;
     private long stressFailedBefore;
+    private long licenseFuel;
+    private int licenseOutput;
+    private String licenseState;
 
     @Override public void onEnable() {
         if (!Boolean.getBoolean("structory.e2e")) {
@@ -359,6 +362,47 @@ public final class MinecraftHarness extends JavaPlugin {
                 require(call(call(first,"placement"),"mesh")==call(call(second,"placement"),"mesh"),
                         "restored layout did not reuse the existing shared mesh");
                 getLogger().info("STRUCTORY OUTLINE PASS: placed shapes, cross-template interning, 1000 cached frames, invalidation and restoration");
+            }
+            case "license-twenty" -> {
+                Object snapshot=call(type("license.LicenseService"),"snapshot");
+                require(((Number)call(snapshot,"players")).intValue()==20,"expected exactly 20 online players");
+                require(bool(call(type("license.LicenseService"),"premiumAllowed")),"free allowance at 20 was blocked");
+                require("NO_KEY".equals(String.valueOf(call(snapshot,"verification"))),"E2E must not use a paid key");
+            }
+            case "license-paused" -> {
+                Object snapshot=call(type("license.LicenseService"),"snapshot");
+                require(((Number)call(snapshot,"players")).intValue()==21,"expected exactly 21 online players");
+                require(!bool(call(type("license.LicenseService"),"premiumAllowed")),"21 players did not pause Premium");
+                Object inst=instance("copper"), storage=unwrap(call(singleton("manager.StorageManager"),"getStorage",inst,"output"));
+                require(!bool(call(type("persistence.transaction.CraftingTransactionService"),"storageBlocked",ids.get("copper"))),"admitted generator cycle did not settle");
+                licenseFuel=((Number)call(singleton("premium.resource.ResourceOption"),"balance",inst,"fuel")).longValue();
+                licenseOutput=((Number)call(storage,"getTotalAmount")).intValue();
+                licenseState=String.valueOf(call(singleton("premium.state.StructureStateOption"),"getCurrentState",inst));
+                require(licenseFuel>100&&licenseOutput<30,"test requires fuel and available storage");
+                require(((Number)call(type("util.RegionTickEngine"),"jobs")).intValue()==0,"premium repeating region jobs were not suspended");
+                p.getInventory().clear();
+                p.getInventory().setItemInMainHand(new ItemStack(Material.COAL,1));
+                click(p,center("copper").getBlock(),false);
+                require(count(p,Material.COAL)==1,"paused resource deposit consumed fuel");
+                p.getInventory().clear();
+                click(p,center("copper").getBlock(),false);
+                require(count(p,Material.COPPER_INGOT)==0,"paused collection granted output");
+            }
+            case "license-still-paused" -> {
+                Object inst=instance("copper"),storage=unwrap(call(singleton("manager.StorageManager"),"getStorage",inst,"output"));
+                require(!bool(call(type("license.LicenseService"),"premiumAllowed")),"unexpected unlock");
+                require(((Number)call(singleton("premium.resource.ResourceOption"),"balance",inst,"fuel")).longValue()==licenseFuel,"paused generator spent fuel");
+                require(((Number)call(storage,"getTotalAmount")).intValue()==licenseOutput,"paused generator changed output");
+                require(licenseState.equals(String.valueOf(call(singleton("premium.state.StructureStateOption"),"getCurrentState",inst))),"paused state changed");
+                require(center("copper").getBlock().getType()==Material.BARRIER,"paused structure changed its blocks");
+            }
+            case "license-resumed" -> {
+                Object inst=instance("copper"),storage=unwrap(call(singleton("manager.StorageManager"),"getStorage",inst,"output"));
+                require(bool(call(type("license.LicenseService"),"premiumAllowed")),"20-player free allowance did not resume");
+                int produced=((Number)call(storage,"getTotalAmount")).intValue()-licenseOutput;
+                long spent=licenseFuel-((Number)call(singleton("premium.resource.ResourceOption"),"balance",inst,"fuel")).longValue();
+                require(produced>0&&produced<=2&&spent==100L*produced,"resume did not preserve generation conservation, or caught up missed cycles");
+                getLogger().info("STRUCTORY LICENSE PASS: 20/21 real native clients, suspended tasks, unchanged fuel/storage/state, automatic resume");
             }
             case "fuel-empty" -> {
                 Object inst = instance("copper");

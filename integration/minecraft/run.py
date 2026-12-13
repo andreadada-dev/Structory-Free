@@ -206,10 +206,11 @@ def prepare(root: Path, plugin: Path, harness: Path, edition: str, port: int):
     (root / "server.properties").write_text(
         f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nenforce-secure-profile=false\nwhite-list=true\nenforce-whitelist=true\n"
         "enable-rcon=false\nenable-query=false\nspawn-protection=0\nlevel-type=minecraft:flat\n"
-        "generate-structures=false\nview-distance=4\nsimulation-distance=4\nmax-players=4\n"
+        "generate-structures=false\nview-distance=4\nsimulation-distance=4\nmax-players=24\n"
         "allow-nether=false\nspawn-monsters=false\nspawn-animals=false\n"
         "difficulty=peaceful\nmotd=Structory CI test server\n")
-    (root / "whitelist.json").write_text(json.dumps([{"uuid": offline_uuid(name), "name": name} for name in ("E2EAlice", "E2EBob")]))
+    names = ["E2EAlice", "E2EBob"] + ([f"E2ELicense{i:02d}" for i in range(19)] if edition == "premium" else [])
+    (root / "whitelist.json").write_text(json.dumps([{"uuid": offline_uuid(name), "name": name} for name in names]))
     (root / "ops.json").write_text(json.dumps([{
         "uuid": offline_uuid("E2EAlice"), "name": "E2EAlice", "level": 4,
         "bypassesPlayerLimit": False
@@ -272,7 +273,7 @@ def run_server(args, root, jar, port, phase):
             ["java", "-Xms512M", "-Xmx2G", "-Dstructory.e2e=true",
              f"-Dstructory.e2e.edition={args.edition}", f"-Dstructory.e2e.platform={args.platform}",
              "-jar", str(jar), "nogui"], cwd=root, stdin=subprocess.PIPE, stdout=stream,
-            stderr=subprocess.STDOUT, text=True)
+            stderr=subprocess.STDOUT, text=True, env={k: v for k, v in os.environ.items() if k != "STRUCTORY_LICENSE_KEY"})
         try:
             wait_ready(process, log)
             console_checks(process, log)

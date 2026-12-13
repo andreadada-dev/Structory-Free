@@ -172,6 +172,23 @@ async function main() {
     await delay(5500);
     await stage(alice, 'fuel-empty');
     await stage(alice, 'fuel-deposit');
+    // Real native protocol connections, no fake player counter or entitlement override.
+    const extra = [];
+    for (let first=0;first<18;first+=6) {
+      const joined=await Promise.all(Array.from({length:6},(_,i)=>connect('E2ELicense'+String(first+i).padStart(2,'0'))));
+      extra.push(...joined);
+    }
+    await stage(alice,'license-twenty');
+    const last=await connect('E2ELicense18');
+    await delay(3000); // settle any already-admitted durable generation
+    await stage(alice,'license-paused');
+    await delay(6500); // longer than normal generator interval
+    await stage(alice,'license-still-paused');
+    await disconnect(last);
+    await stage(alice,'license-twenty');
+    await delay(6500);
+    await stage(alice,'license-resumed');
+    for(const bot of extra)await disconnect(bot);
   }
   // Bob must not accidentally pick up the first physical craft's world reward.
   await stage(bob, 'go-far');
