@@ -21,7 +21,12 @@ public final class SpatialIndex<T,K> {
     public synchronized void put(T value,K template,Location center,Location main){
         remove(value);
         if(template==null||center==null||center.getWorld()==null||main==null||main.getWorld()==null)return;
-        Entry<K> entry=new Entry<>(template,BlockKey.of(main),ChunkKey.of(center));
+        put(value,template,BlockKey.of(main),ChunkKey.of(center));
+    }
+    public synchronized void put(T value,K template,BlockKey block,ChunkKey chunk){
+        remove(value);
+        if(template==null||block==null||chunk==null)return;
+        Entry<K> entry=new Entry<>(template,block,chunk);
         reverse.put(value,entry);
         templates.computeIfAbsent(template,k->ConcurrentHashMap.newKeySet()).add(value);
         blocks.computeIfAbsent(entry.block,k->ConcurrentHashMap.newKeySet()).add(value);
@@ -35,7 +40,8 @@ public final class SpatialIndex<T,K> {
         Set<T> values=map.get(key);if(values!=null){values.remove(value);if(values.isEmpty())map.remove(key,values);}
     }
     public Collection<T> template(K key){return view(templates.get(key));}
-    public Collection<T> block(Location loc){return loc==null||loc.getWorld()==null?List.of():view(blocks.get(BlockKey.of(loc)));}
+    public Collection<T> block(Location loc){return loc==null||loc.getWorld()==null?List.of():block(BlockKey.of(loc));}
+    public Collection<T> block(BlockKey key){return view(blocks.get(key));}
     private static <T> Collection<T> view(Set<T> s){return s==null?List.of():Collections.unmodifiableSet(s);}
     public Collection<T> nearby(Location loc,double radius){
         if(loc==null||loc.getWorld()==null||!Double.isFinite(radius)||radius<0)return List.of();
