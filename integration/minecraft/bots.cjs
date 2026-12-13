@@ -130,6 +130,11 @@ async function main() {
     return;
   }
   await stage(alice, 'region');
+  if (premium) {
+    for (const name of ['admin-open','admin-grid','admin-grid-zero','admin-grid-one','admin-grid-two',
+      'admin-grid-painted','admin-grid-erased','admin-grid-down','admin-options','admin-generator',
+      'admin-output-list','admin-output-editor','admin-output-check']) await stage(alice,name);
+  }
   await stage(alice, 'saved-item-save');
   await stage(alice, 'saved-item-get');
   await stage(alice, 'setup');

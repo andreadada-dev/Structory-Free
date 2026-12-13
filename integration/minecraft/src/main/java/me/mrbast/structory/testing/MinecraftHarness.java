@@ -159,6 +159,44 @@ public final class MinecraftHarness extends JavaPlugin {
                 boolean expected = p.getName().equals("E2EAlice");
                 require(p.hasPermission("structory.cmd.preview") == expected, "preview permission mismatch");
             }
+            case "admin-open" -> {
+                require(p.performCommand("structory admin structure copper_generator"), "admin structure command rejected");
+            }
+            case "admin-grid" -> { guiClick(p,20,false); }
+            case "admin-grid-zero" -> {
+                require(guiMaterial(p,22)==Material.COPPER_BLOCK,"level zero center is not copper");
+                require(guiMaterial(p,21)==Material.LIGHT_GRAY_STAINED_GLASS_PANE,"empty cell not light gray");
+                guiClick(p,50,false);
+            }
+            case "admin-grid-one" -> {
+                require(guiMaterial(p,22)==Material.COBBLED_DEEPSLATE_SLAB,"level up did not show slab");
+                guiClick(p,50,false);
+            }
+            case "admin-grid-two" -> {
+                require(guiMaterial(p,22)==Material.GRAY_STAINED_GLASS_PANE,"adjacent level not dark gray");
+                guiClick(p,21,false);
+            }
+            case "admin-grid-painted" -> {
+                require(guiMaterial(p,21)==Material.STONE,"draft cell was not painted");
+                guiClick(p,21,true);
+            }
+            case "admin-grid-erased" -> {
+                require(guiMaterial(p,21)==Material.LIGHT_GRAY_STAINED_GLASS_PANE,"draft cell was not erased");
+                guiClick(p,48,false);
+            }
+            case "admin-grid-down" -> {
+                require(guiMaterial(p,22)==Material.COBBLED_DEEPSLATE_SLAB,"level down did not restore slab");
+                require(p.performCommand("structory admin structure copper_generator"), "reopen fresh draft failed");
+            }
+            case "admin-options" -> {guiClick(p,12,false);}
+            case "admin-generator" -> {guiClick(p,11,false);}
+            case "admin-output-list" -> {guiClick(p,15,false);}
+            case "admin-output-editor" -> {guiClick(p,10,false);}
+            case "admin-output-check" -> {
+                require(guiMaterial(p,12)==Material.STONE||guiMaterial(p,12)==Material.COPPER_INGOT,"output material field missing");
+                require(guiMaterial(p,13)==Material.COMPARATOR,"output amount field missing");
+                p.closeInventory();
+            }
             case "setup" -> setup(p);
             case "saved-item-save" -> {
                 p.getInventory().clear();
@@ -476,6 +514,21 @@ public final class MinecraftHarness extends JavaPlugin {
             }
             default -> throw new IllegalArgumentException("Unknown test " + stage);
         }
+    }
+
+    private Material guiMaterial(Player player,int slot) throws Exception {
+        org.bukkit.inventory.Inventory top=(org.bukkit.inventory.Inventory) call(player.getOpenInventory(),"getTopInventory");
+        require(top.getSize()==54,"expected admin 54 slot view, got "+top.getSize());
+        ItemStack item=top.getItem(slot);return item==null?Material.AIR:item.getType();
+    }
+    private void guiClick(Player player,int slot,boolean right) throws Exception {
+        Object view=player.getOpenInventory();
+        var click=(org.bukkit.event.inventory.InventoryClickEvent) make(org.bukkit.event.inventory.InventoryClickEvent.class,view,
+                org.bukkit.event.inventory.InventoryType.SlotType.CONTAINER,slot,
+                right?org.bukkit.event.inventory.ClickType.RIGHT:org.bukkit.event.inventory.ClickType.LEFT,
+                right?org.bukkit.event.inventory.InventoryAction.PICKUP_HALF:org.bukkit.event.inventory.InventoryAction.PICKUP_ALL);
+        Bukkit.getPluginManager().callEvent(click);
+        require(click.isCancelled(),"editor click was not cancelled at "+slot);
     }
 
     private void setup(Player p) throws Exception {
