@@ -163,6 +163,43 @@ def prepare(root: Path, plugin: Path, harness: Path, edition: str, port: int):
                            "    virtual:\n      experimental-crafting: true\n      experimental-auto-crafting: true\n")
         content += fixture("e2e_private", "IRON_BLOCK",
                            "    privacy:\n      type: owneronly\n")
+        content += """e2e_stress:
+  name: "Stress generator"
+  check-block: REDSTONE_BLOCK
+  orientation: false
+  options:
+    resources:
+      charge:
+        capacity: 300
+        initial: 300
+    storage:
+      containers:
+        output:
+          type: inventory
+          key: output
+          max: 3
+    generator:
+      enabled: true
+      interval-ticks: 10
+      resource: charge
+      resource-cost: 100
+      outputs:
+        copper:
+          type: storage
+          storage: output
+          material: COPPER_INGOT
+          amount: 1
+  layout:
+    levels:
+      level0:
+        level: 0
+        type: STANDARD
+        checkers:
+          types:
+            R: REDSTONE_BLOCK
+          main:
+            - "R"
+"""
     (structures / "e2e.yml").write_text(content)
     (recipes / "e2e.yml").write_text(RECIPE)
     (root / "eula.txt").write_text("eula=true\n")

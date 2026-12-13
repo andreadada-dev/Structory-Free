@@ -48,6 +48,11 @@ public final class MinecraftHarness extends JavaPlugin {
     private final Map<UUID, ItemStack[]> previewInventories = new ConcurrentHashMap<>();
     private final Map<UUID, ItemStack> previewItems = new ConcurrentHashMap<>();
     private Path state;
+    private final java.util.List<Object> stressInstances = new java.util.ArrayList<>();
+    private final java.util.List<Long> stressTickIntervals = new java.util.ArrayList<>();
+    private Object stressProbe;
+    private long stressLastTick;
+    private long stressFailedBefore;
 
     @Override public void onEnable() {
         if (!Boolean.getBoolean("structory.e2e")) {
@@ -83,6 +88,8 @@ public final class MinecraftHarness extends JavaPlugin {
                 try {
                     if (stage.startsWith("go-")) {
                         go(p, stage, stage.substring(3));
+                    } else if (stage.equals("copper")) {
+                        copperWhenIdle(p,stage,0);
                     } else {
                         run(p, stage);
                         reply(p, stage, true, "");
@@ -502,6 +509,8 @@ public final class MinecraftHarness extends JavaPlugin {
                     require(instance("private") != null, "private instance lost");
                 }
             }
+            case "stress-start" -> stressStart(p);
+            case "stress-check" -> stressCheck(p);
             case "region" -> {
                 boolean folia = Boolean.TRUE.equals(call(type("util.SchedulerUtil"), "isFolia"));
                 require(folia == "folia".equals(System.getProperty("structory.e2e.platform")), "scheduler selected wrong platform");
@@ -518,6 +527,85 @@ public final class MinecraftHarness extends JavaPlugin {
                 else throw new IllegalArgumentException("Unknown test " + stage);
             }
         }
+    }
+
+    private void copperWhenIdle(Player p,String stage,int retries) throws Exception {
+        if(premium && bool(call(type("persistence.transaction.CraftingTransactionService"),"storageBlocked",ids.get("copper")))){
+            require(retries<100,"generator remained busy or recovery-locked");
+            call(type("util.SchedulerUtil"),"entityLater",p,(Runnable)()->{
+                try {copperWhenIdle(p,stage,retries+1);}
+                catch(Throwable ex){fail(p,stage,ex);}
+            },1L);
+            return;
+        }
+        run(p,stage);reply(p,stage,true,"");
+    }
+
+    private void stressStart(Player player) throws Exception {
+        require(premium&&stressInstances.isEmpty(),"invalid stress start");
+        Object template=structure("e2e_stress");
+        require(template!=null,"missing stress fixture");
+        Object persistence=singleton("persistence.StructureInstancePersistence");
+        stressFailedBefore=((Number)call(call(persistence,"snapshot"),"getFailed")).longValue();
+        Location pos=player.getLocation();
+        int baseX=(pos.getBlockX()>>4)<<4, baseZ=(pos.getBlockZ()>>4)<<4;
+        int y=Math.min(pos.getWorld().getMaxHeight()-2,pos.getBlockY()+18);
+        Object manager=singleton("manager.StructureInstanceManager");
+        // Test-only construction uses the real validator/create lifecycle but
+        // does not impose player spacing on the tightly packed load fixture.
+        for(int i=0;i<120;i++){
+            Location loc=new Location(pos.getWorld(),baseX+2+i%12,y,baseZ+2+i/12);
+            loc.getBlock().setType(Material.REDSTONE_BLOCK,false);
+            var validator=make(type("structure.validator.StructureValidator"),template,loc);
+            call(validator,"check");
+            require(bool(call(validator,"isValid")),"stress layout rejected");
+            var event=new PlayerInteractEvent(player,Action.RIGHT_CLICK_BLOCK,null,loc.getBlock(),BlockFace.UP,EquipmentSlot.HAND);
+            require(bool(call(validator,"executeDefault",event)),"stress instance creation failed");
+            Object instance=find(template,loc);
+            require(instance!=null,"stress instance missing");
+            stressInstances.add(instance);
+        }
+        stressTickIntervals.clear();stressLastTick=System.nanoTime();
+        stressProbe=call(type("util.SchedulerUtil"),"regionRepeating",pos,(Runnable)()->{
+            long now=System.nanoTime();
+            stressTickIntervals.add(now-stressLastTick);stressLastTick=now;
+        },1L,1L);
+    }
+
+    private void stressCheck(Player player) throws Exception {
+        require(stressInstances.size()==120,"stress fixture count mismatch");
+        if(stressProbe!=null)call(stressProbe,"cancel");
+        Object resources=singleton("premium.resource.ResourceOption");
+        Object manager=singleton("manager.StructureInstanceManager");
+        Object persistence=singleton("persistence.StructureInstancePersistence");
+        int total=0;
+        for(Object instance:stressInstances){
+            Object storage=unwrap(call(singleton("manager.StorageManager"),"getStorage",instance,"output"));
+            require(storage!=null,"stress output missing");
+            int amount=((Number)call(storage,"getTotalAmount")).intValue();
+            long fuel=((Number)call(resources,"balance",instance,"charge")).longValue();
+            require(amount==3 && fuel==0,"stress generator failed conservation: output="+amount+", fuel="+fuel);
+            total+=amount;
+            UUID uuid=(UUID)call(call(instance,"getData"),"getUUID");
+            require(!bool(call(type("persistence.transaction.CraftingTransactionService"),"storageBlocked",uuid)),"stress source remained locked");
+        }
+        require(((Number)call(call(persistence,"snapshot"),"getFailed")).longValue()==stressFailedBefore,"persistence failures under load");
+        require(stressTickIntervals.size()>=20,"not enough live tick samples");
+        stressTickIntervals.sort(Long::compareTo);
+        double p95=stressTickIntervals.get((int)(stressTickIntervals.size()*0.95))/1_000_000.0;
+        double max=stressTickIntervals.get(stressTickIntervals.size()-1)/1_000_000.0;
+        getLogger().info(String.format(java.util.Locale.ROOT,
+                "STRUCTORY LIVE LOAD generators=120 output=%d tick_samples=%d tick_interval_p95_ms=%.2f max_ms=%.2f",
+                total,stressTickIntervals.size(),p95,max));
+        // A broad responsiveness gate catches severe tick stalls; report
+        // raw samples for hardware-specific performance evaluation.
+        require(p95<250.0,"stress tick interval p95 exceeded 250ms: "+p95);
+        for(Object instance:stressInstances){
+            Location loc=(Location)call(call(instance,"getData"),"getCenter");
+            call(manager,"delete",instance);
+            loc.getBlock().setType(Material.AIR,false);
+        }
+        stressInstances.clear();stressTickIntervals.clear();
     }
 
     private void crashAt(Player p, String checkpointName) throws Exception {

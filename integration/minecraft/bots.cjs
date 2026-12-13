@@ -214,6 +214,10 @@ async function main() {
     alice = await connect('E2EAlice');
     await stage(alice, 'go-virtual');
     await stage(alice, 'logout-result');
+    await stage(alice, 'go-copper');
+    await stage(alice, 'stress-start');
+    await delay(25000);
+    await stage(alice, 'stress-check');
   }
   // Two real players on independently owned regions (Folia); classical
   // schedulers exercise the same API on Paper/Spigot.
