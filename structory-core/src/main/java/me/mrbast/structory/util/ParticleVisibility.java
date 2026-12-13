@@ -12,7 +12,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * while rendering. Update only when a player's block/world changes. */
 public final class ParticleVisibility implements Listener {
     private record Viewer(UUID id,UUID world,int x,int y,int z,Player player){}
-    public record Audience(Player player,int stride){}
+    public record Audience(UUID id,Player player,int stride){}
     private static final Map<UUID,Viewer> viewers=new ConcurrentHashMap<>();
     private static final Map<UUID,Set<Viewer>> worlds=new ConcurrentHashMap<>();
     private static final Map<SpatialIndex.ChunkKey,Set<Viewer>> chunks=new ConcurrentHashMap<>();
@@ -90,7 +90,7 @@ public final class ParticleVisibility implements Listener {
         List<Audience> result=new ArrayList<>();
         for(Viewer v:candidates(origin,64+padding)){
             int step=viewerStride(v,origin,padding);
-            if(step>0)result.add(new Audience(v.player,step));
+            if(step>0)result.add(new Audience(v.id,v.player,step));
         }
         return List.copyOf(result);
     }

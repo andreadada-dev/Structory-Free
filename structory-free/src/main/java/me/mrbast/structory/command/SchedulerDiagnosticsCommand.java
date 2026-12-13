@@ -34,6 +34,7 @@ public final class SchedulerDiagnosticsCommand implements CommandExecutor {
                 + "§8/§f" + snapshot.getCompletedAsyncTasks()
                 + "§8/§f" + snapshot.getFailedAsyncTasks());
         sender.sendMessage("§7Spatial index instances/chunks: §f"+me.mrbast.structory.manager.StructureInstanceManager.getInstance().indexedInstances()+"/"+me.mrbast.structory.manager.StructureInstanceManager.getInstance().indexedChunks());
+        sender.sendMessage("§7Indexed viewers: §f"+me.mrbast.structory.util.ParticleVisibility.viewerCount());
         return true;
     }
 }

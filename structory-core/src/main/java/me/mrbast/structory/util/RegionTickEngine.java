@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class RegionTickEngine {
     private static final Object LOCK=new Object();
-    private static final PriorityQueue<Job> DUE=new PriorityQueue<>(Comparator
+    private static final NavigableSet<Job> DUE=new TreeSet<>(Comparator
             .comparingLong((Job j)->j.due).thenComparingLong(j->j.id));
     private static final Set<Job> LIVE=new HashSet<>();
     private record Dispatch(Job job,long token){}
@@ -35,8 +35,8 @@ public final class RegionTickEngine {
         Map<SpatialIndex.ChunkKey,List<Dispatch>> groups=new HashMap<>();
         synchronized(LOCK){
             tick++;
-            while(!DUE.isEmpty()&&DUE.peek().due<=tick){
-                Job job=DUE.poll();
+            while(!DUE.isEmpty()&&DUE.first().due<=tick){
+                Job job=DUE.pollFirst();
                 if(job.cancelled)continue;
                 job.due=tick+job.period;DUE.add(job);
                 // A region callback can retire without running (world unload).
