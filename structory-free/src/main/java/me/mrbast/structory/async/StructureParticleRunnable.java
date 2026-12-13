@@ -38,7 +38,7 @@ public class StructureParticleRunnable implements Runnable {
                     if(center==null||center.getWorld()==null)return;
                     SchedulerUtil.region(center, () -> {
                         if(center.getWorld().isChunkLoaded(center.getBlockX()>>4,center.getBlockZ()>>4)&&
-                                me.mrbast.structory.manager.StructureInstanceManager.getInstance().get(instance.getData().getUUID()).orElse(null)==instance)particle.show(center);
+                                me.mrbast.structory.manager.StructureInstanceManager.getInstance().get(instance.getData().getUUID()).orElse(null)==instance&&me.mrbast.structory.util.ParticleVisibility.nearestStride(center,instance.getData().getStructure().getLayout().getRadius())>0)particle.show(center);
                     });
                 }));
     }

@@ -276,6 +276,7 @@ public final class SchedulerUtil {
     }
 
     public static void cancelPlatformTasks() {
+        RegionTickEngine.clear();
         new ArrayList<>(PLATFORM_TASKS.values()).forEach(TrackedPlatformTask::cancel);
         PLATFORM_TASKS.clear();
     }
