@@ -115,6 +115,8 @@ public final class MinecraftHarness extends JavaPlugin {
                 try {
                     if (stage.startsWith("go-")) {
                         go(p, stage, stage.substring(3));
+                    } else if (stage.equals("license-twenty")) {
+                        awaitLicenseTwenty(p,stage,0);
                     } else if (stage.equals("copper")) {
                         copperWhenIdle(p,stage,0);
                     } else {
@@ -687,6 +689,21 @@ public final class MinecraftHarness extends JavaPlugin {
                 else throw new IllegalArgumentException("Unknown test " + stage);
             }
         }
+    }
+
+    private void awaitLicenseTwenty(Player p,String stage,int retries) throws Exception {
+        Object snapshot=call(type("license.LicenseService"),"snapshot");
+        int observed=((Number)call(snapshot,"players")).intValue();
+        int actual=Bukkit.getOnlinePlayers().size();
+        if(observed==20&&actual==20){
+            run(p,stage);reply(p,stage,true,"");return;
+        }
+        // Client socket closure and server PlayerQuitEvent are not synchronous.
+        require(retries<60,"expected 20 players; Bukkit="+actual+", entitlement="+observed);
+        call(type("util.SchedulerUtil"),"entityLater",p,(Runnable)()->{
+            try{awaitLicenseTwenty(p,stage,retries+1);}
+            catch(Throwable ex){fail(p,stage,ex);}
+        },10L);
     }
 
     private void copperWhenIdle(Player p,String stage,int retries) throws Exception {

@@ -93,9 +93,12 @@ async function preview(alice, bob) {
   console.log('PASS preview GUI and non-OP denial');
 }
 
-async function disconnect(bot) {
+async function disconnect(bot, closeTransport = false) {
   const end = event(bot, 'end', 15000);
+  const socket = bot._client.socket;
   bot.quit('test reconnect');
+  // Native TCP close, not just mineflayer's local end notification.
+  if (closeTransport && socket && !socket.destroyed) socket.destroy();
   await end;
   active.delete(bot);
 }
@@ -184,7 +187,7 @@ async function main() {
     await stage(alice,'license-paused');
     await delay(6500); // longer than normal generator interval
     await stage(alice,'license-still-paused');
-    await disconnect(last);
+    await disconnect(last, true);
     await stage(alice,'license-twenty');
     await delay(6500);
     await stage(alice,'license-resumed');
@@ -195,7 +198,7 @@ async function main() {
     await stage(alice,'license-fixture-online');
     await delay(36000); // retry after the first unavailable response (30s backoff)
     await stage(alice,'license-online-restricted');
-    await disconnect(offline);
+    await disconnect(offline, true);
     for(const bot of extra)await disconnect(bot);
   }
   // Bob must not accidentally pick up the first physical craft's world reward.
