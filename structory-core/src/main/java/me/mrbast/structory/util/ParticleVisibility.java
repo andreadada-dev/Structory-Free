@@ -11,8 +11,57 @@ import java.util.concurrent.ConcurrentHashMap;
 /** Region-safe viewer snapshots. Never read a foreign player or load a chunk
  * while rendering. Update only when a player's block/world changes. */
 public final class ParticleVisibility implements Listener {
-    private record Viewer(UUID id,UUID world,int x,int y,int z,Player player){}
-    public record Audience(UUID id,Player player,int stride){}
+    private static final class Viewer {
+        private final UUID id;
+        private final UUID world;
+        private final int x;
+        private final int y;
+        private final int z;
+        private final Player player;
+        Viewer(UUID id, UUID world, int x, int y, int z, Player player) {
+            this.id = id;
+            this.world = world;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.player = player;
+        }
+        public UUID id() { return id; }
+        public UUID world() { return world; }
+        public int x() { return x; }
+        public int y() { return y; }
+        public int z() { return z; }
+        public Player player() { return player; }
+        @Override public boolean equals(Object other) {
+            if (this == other) return true;
+            if (!(other instanceof Viewer)) return false;
+            Viewer that = (Viewer) other;
+            return Objects.equals(id, that.id) && Objects.equals(world, that.world) && x == that.x && y == that.y && z == that.z && Objects.equals(player, that.player);
+        }
+        @Override public int hashCode() { return 31 * (31 * (31 * (31 * (31 * (Objects.hashCode(id)) + Objects.hashCode(world)) + x) + y) + z) + Objects.hashCode(player); }
+        @Override public String toString() { return "Viewer[" + "id=" + id + ", " + "world=" + world + ", " + "x=" + x + ", " + "y=" + y + ", " + "z=" + z + ", " + "player=" + player + "]"; }
+    }
+    public static final class Audience {
+        private final UUID id;
+        private final Player player;
+        private final int stride;
+        public Audience(UUID id, Player player, int stride) {
+            this.id = id;
+            this.player = player;
+            this.stride = stride;
+        }
+        public UUID id() { return id; }
+        public Player player() { return player; }
+        public int stride() { return stride; }
+        @Override public boolean equals(Object other) {
+            if (this == other) return true;
+            if (!(other instanceof Audience)) return false;
+            Audience that = (Audience) other;
+            return Objects.equals(id, that.id) && Objects.equals(player, that.player) && stride == that.stride;
+        }
+        @Override public int hashCode() { return 31 * (31 * (Objects.hashCode(id)) + Objects.hashCode(player)) + stride; }
+        @Override public String toString() { return "Audience[" + "id=" + id + ", " + "player=" + player + ", " + "stride=" + stride + "]"; }
+    }
     private static final Map<UUID,Viewer> viewers=new ConcurrentHashMap<>();
     private static final Map<UUID,Set<Viewer>> worlds=new ConcurrentHashMap<>();
     private static final Map<SpatialIndex.ChunkKey,Set<Viewer>> chunks=new ConcurrentHashMap<>();
@@ -59,7 +108,7 @@ public final class ParticleVisibility implements Listener {
     }
     private static Collection<Viewer> candidates(Location origin,double radius){
         UUID world=origin.getWorld().getUID();Set<Viewer> all=worlds.get(world);
-        if(all==null||all.isEmpty())return List.of();
+        if(all==null||all.isEmpty())return Collections.emptyList();
         int x0=(int)Math.floor((origin.getX()-radius)/16),x1=(int)Math.floor((origin.getX()+radius)/16);
         int z0=(int)Math.floor((origin.getZ()-radius)/16),z1=(int)Math.floor((origin.getZ()+radius)/16);
         long area=((long)x1-x0+1)*((long)z1-z0+1);
@@ -85,14 +134,14 @@ public final class ParticleVisibility implements Listener {
     /** The returned entity is only a scheduler handle; callers must not read
      * its live world/location until executing on its owning entity scheduler. */
     public static List<Audience> audience(Location origin,double extent){
-        if(origin==null||origin.getWorld()==null)return List.of();
+        if(origin==null||origin.getWorld()==null)return Collections.emptyList();
         double padding=Math.max(0,Math.min(128,extent))+2;
         List<Audience> result=new ArrayList<>();
         for(Viewer v:candidates(origin,64+padding)){
             int step=viewerStride(v,origin,padding);
             if(step>0)result.add(new Audience(v.id,v.player,step));
         }
-        return List.copyOf(result);
+        return Collections.unmodifiableList(new ArrayList<>(result));
     }
     public static int viewerCount(){return viewers.size();}
 }

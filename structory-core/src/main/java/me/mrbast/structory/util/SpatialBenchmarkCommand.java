@@ -13,9 +13,9 @@ public final class SpatialBenchmarkCommand implements CommandExecutor {
         sender.sendMessage("Structory synthetic index benchmark: 10,000 entries, no world changes");
         try{SchedulerUtil.async(()->{
             try{
-                var result=measure();
+                String result=measure();
                 Runnable reply=()->sender.sendMessage(result);
-                if(sender instanceof Player player)SchedulerUtil.entity(player,reply);else SchedulerUtil.global(reply);
+                if(sender instanceof Player)SchedulerUtil.entity((Player) sender,reply);else SchedulerUtil.global(reply);
             }finally{RUNNING.set(false);}
         });}catch(RuntimeException failure){RUNNING.set(false);sender.sendMessage("Benchmark scheduler unavailable");}
         return true;

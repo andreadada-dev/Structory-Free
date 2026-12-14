@@ -13,6 +13,25 @@
     <artifactId>structory-core</artifactId>
     <name>Structory Core</name>
 
+    <!-- Only the shared core changes its runtime bytecode; the frozen Free
+         plugin remains on its existing parent Java target. -->
+    <properties>
+        <maven.compiler.release>8</maven.compiler.release>
+        <maven.compiler.testRelease>16</maven.compiler.testRelease>
+    </properties>
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <release>8</release>
+                    <testRelease>16</testRelease>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+
     <dependencies>
         <dependency>
             <groupId>me.mrbast</groupId>

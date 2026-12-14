@@ -7,13 +7,63 @@ import java.util.concurrent.ConcurrentHashMap;
 /** World-aware index with reverse membership. Updates are serialized; reads
  * use concurrent maps. No world/chunk loading or mutable Location keys. */
 public final class SpatialIndex<T,K> {
-    public record BlockKey(UUID world,int x,int y,int z) {
+    public static final class BlockKey {
+        private final UUID world;
+        private final int x;
+        private final int y;
+        private final int z;
+        public BlockKey(UUID world, int x, int y, int z) {
+            this.world = world;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+        }
+        public UUID world() { return world; }
+        public int x() { return x; }
+        public int y() { return y; }
+        public int z() { return z; }
+        @Override public boolean equals(Object other) {
+            if (this == other) return true;
+            if (!(other instanceof BlockKey)) return false;
+            BlockKey that = (BlockKey) other;
+            return Objects.equals(world, that.world) && x == that.x && y == that.y && z == that.z;
+        }
+        @Override public int hashCode() { return 31 * (31 * (31 * (Objects.hashCode(world)) + x) + y) + z; }
+        @Override public String toString() { return "BlockKey[" + "world=" + world + ", " + "x=" + x + ", " + "y=" + y + ", " + "z=" + z + "]"; }
+
         public static BlockKey of(Location l){return new BlockKey(l.getWorld().getUID(),l.getBlockX(),l.getBlockY(),l.getBlockZ());}
     }
-    public record ChunkKey(UUID world,int x,int z) {
+    public static final class ChunkKey {
+        private final UUID world;
+        private final int x;
+        private final int z;
+        public ChunkKey(UUID world, int x, int z) {
+            this.world = world;
+            this.x = x;
+            this.z = z;
+        }
+        public UUID world() { return world; }
+        public int x() { return x; }
+        public int z() { return z; }
+        @Override public boolean equals(Object other) {
+            if (this == other) return true;
+            if (!(other instanceof ChunkKey)) return false;
+            ChunkKey that = (ChunkKey) other;
+            return Objects.equals(world, that.world) && x == that.x && z == that.z;
+        }
+        @Override public int hashCode() { return 31 * (31 * (Objects.hashCode(world)) + x) + z; }
+        @Override public String toString() { return "ChunkKey[" + "world=" + world + ", " + "x=" + x + ", " + "z=" + z + "]"; }
+
         public static ChunkKey of(Location l){return new ChunkKey(l.getWorld().getUID(),l.getBlockX()>>4,l.getBlockZ()>>4);}
     }
-    private record Entry<K>(K template,BlockKey block,ChunkKey chunk){}
+    private static final class Entry<K> {
+        final K template;
+        final BlockKey block;
+        final ChunkKey chunk;
+        Entry(K template, BlockKey block, ChunkKey chunk) {
+            this.template = template; this.block = block; this.chunk = chunk;
+        }
+    }
     private final Map<T,Entry<K>> reverse=new ConcurrentHashMap<>();
     private final Map<K,Set<T>> templates=new ConcurrentHashMap<>();
     private final Map<BlockKey,Set<T>> blocks=new ConcurrentHashMap<>();
@@ -40,11 +90,11 @@ public final class SpatialIndex<T,K> {
         Set<T> values=map.get(key);if(values!=null){values.remove(value);if(values.isEmpty())map.remove(key,values);}
     }
     public Collection<T> template(K key){return view(templates.get(key));}
-    public Collection<T> block(Location loc){return loc==null||loc.getWorld()==null?List.of():block(BlockKey.of(loc));}
+    public Collection<T> block(Location loc){return loc==null||loc.getWorld()==null?Collections.emptyList():block(BlockKey.of(loc));}
     public Collection<T> block(BlockKey key){return view(blocks.get(key));}
-    private static <T> Collection<T> view(Set<T> s){return s==null?List.of():Collections.unmodifiableSet(s);}
+    private static <T> Collection<T> view(Set<T> s){return s==null?Collections.emptyList():Collections.unmodifiableSet(s);}
     public Collection<T> nearby(Location loc,double radius){
-        if(loc==null||loc.getWorld()==null||!Double.isFinite(radius)||radius<0)return List.of();
+        if(loc==null||loc.getWorld()==null||!Double.isFinite(radius)||radius<0)return Collections.emptyList();
         UUID world=loc.getWorld().getUID();
         int x0=(int)Math.floor((loc.getX()-radius)/16),x1=(int)Math.floor((loc.getX()+radius)/16);
         int z0=(int)Math.floor((loc.getZ()-radius)/16),z1=(int)Math.floor((loc.getZ()+radius)/16);

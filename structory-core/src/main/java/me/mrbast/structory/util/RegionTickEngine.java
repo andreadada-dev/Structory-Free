@@ -15,7 +15,11 @@ public final class RegionTickEngine {
     private static final NavigableSet<Job> DUE=new TreeSet<>(Comparator
             .comparingLong((Job j)->j.due).thenComparingLong(j->j.id));
     private static final Set<Job> LIVE=new HashSet<>();
-    private record Dispatch(Job job,long token){}
+    private static final class Dispatch {
+        final Job job;
+        final long token;
+        Dispatch(Job job, long token) { this.job = job; this.token = token; }
+    }
     private static final AtomicLong IDS=new AtomicLong(), EXECUTED=new AtomicLong(), SKIPPED=new AtomicLong();
     private static long tick;
     private static PlatformTask driver;
@@ -68,7 +72,8 @@ public final class RegionTickEngine {
 
     /** Move a sleeping job's next check forward. Does not replay missed ticks. */
     public static void wake(PlatformTask task){
-        if(!(task instanceof Job j))return;
+        if (!(task instanceof Job)) return;
+        Job j = (Job) task;
         synchronized(LOCK){
             if(j.cancelled)return;
             DUE.remove(j);j.due=Math.min(j.due,tick+1);DUE.add(j);
@@ -77,7 +82,8 @@ public final class RegionTickEngine {
 
     /** Back off a job while idle; notifications can wake it sooner. */
     public static void backoff(PlatformTask task,long ticks){
-        if(!(task instanceof Job j))return;
+        if (!(task instanceof Job)) return;
+        Job j = (Job) task;
         synchronized(LOCK){
             if(j.cancelled)return;
             DUE.remove(j);j.due=Math.max(j.due,tick+Math.max(1,ticks));DUE.add(j);
